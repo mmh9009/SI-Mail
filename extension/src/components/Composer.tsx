@@ -18,6 +18,8 @@ interface Props { start: ComposeStart; accounts: AccountConfig[]; onClose: () =>
 type File_ = AttachmentData & { contentId?: string };
 
 const MAX_BYTES = 25 * 1024 * 1024;
+/** How long a message can still be taken back; nothing leaves the computer before it ends. */
+const UNDO_SECONDS = 10;
 const bytes = (a: File_) => a.base64.length * 0.75;
 
 export function Composer({ start, accounts, onClose, onToast, onChanged }: Props) {
@@ -46,6 +48,11 @@ export function Composer({ start, accounts, onClose, onToast, onChanged }: Props
   const [draftRef, setDraftRef] = useState<Draft | undefined>(mode === 'draft' && o ? { accountId: start.account.id, folderId: o.folderId, id: o.id } : undefined);
   const editor = useRef<HTMLDivElement>(null);
   const dirty = useRef(false);
+  const sending = useRef(false);
+  /** Seconds left to take the message back; 0 while it is being delivered. */
+  const [leaving, setLeaving] = useState<number | null>(null);
+  const timer = useRef(0);
+  useEffect(() => () => clearInterval(timer.current), []);
 
   // ---------- Initial content ----------
   useEffect(() => {
@@ -91,7 +98,7 @@ export function Composer({ start, accounts, onClose, onToast, onChanged }: Props
   };
 
   useEffect(() => {
-    const warn = (e: BeforeUnloadEvent) => { if (dirty.current) e.preventDefault(); };
+    const warn = (e: BeforeUnloadEvent) => { if (dirty.current || sending.current) e.preventDefault(); };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, []);
@@ -157,7 +164,6 @@ export function Composer({ start, accounts, onClose, onToast, onChanged }: Props
     if (left) { left.focus(); onToast(t(`العنوان «${left.value.trim()}» غير مكتمل`, `The address “${left.value.trim()}” is not complete`), true); }
     return !!left;
   };
-  const sending = useRef(false);
   const send = async () => {
     if (sending.current || blocked || pendingAddress()) return;
     if (!to.length && !cc.length && !bcc.length) return onToast(t('أضف مستلمًا واحدًا على الأقل', 'Add at least one recipient'), true);
@@ -168,6 +174,23 @@ export function Composer({ start, accounts, onClose, onToast, onChanged }: Props
     if (message.attachments.reduce((n, a) => n + bytes(a), 0) > MAX_BYTES) return onToast(t('حجم المرفقات أكبر من 25 ميجابايت', 'Attachments exceed 25 MB'), true);
     sending.current = true;
     setBusy('send');
+    setLeaving(UNDO_SECONDS);
+    // Counted against the clock: timers in a background tab run late.
+    const at = Date.now() + UNDO_SECONDS * 1000;
+    timer.current = window.setInterval(() => {
+      const left = Math.ceil((at - Date.now()) / 1000);
+      if (left > 0) return setLeaving(left);
+      clearInterval(timer.current);
+      setLeaving(0);
+      void deliver(message);
+    }, 200);
+  };
+  const undoSend = () => {
+    clearInterval(timer.current);
+    sending.current = false;
+    setLeaving(null); setBusy('');
+  };
+  const deliver = async (message: OutgoingMessage) => {
     try {
       const sameAccount = account.id === start.account.id;
       const res = await rpc('mail.send', {
@@ -181,7 +204,7 @@ export function Composer({ start, accounts, onClose, onToast, onChanged }: Props
       window.dispatchEvent(new Event('si-sent'));
       onChanged();
       onClose();
-    } catch (e) { onToast(errorText(e), true); setBusy(''); sending.current = false; }
+    } catch (e) { onToast(errorText(e), true); setBusy(''); setLeaving(null); sending.current = false; }
   };
   // Leaving an address box turns its text into a recipient; the latest render then sends with it included.
   const latest = useRef({ send });
@@ -221,8 +244,16 @@ export function Composer({ start, accounts, onClose, onToast, onChanged }: Props
   const visible = files.filter((f) => !f.contentId);
   const preview = useMemo(() => frameDoc(replaceCids(quote, new Map(files.filter((f) => f.contentId).map((f) => [f.contentId!, `data:${f.mime};base64,${f.base64}`]))), false), [quote, files]);
 
-  return (
-    <div className={`composer ${big ? 'big' : ''}`} role="dialog" aria-label={t('رسالة', 'Message')}
+  return (<>
+    {leaving !== null && <div className="undo-send" role="region" aria-label={t('إرسال الرسالة', 'Sending the message')}>
+      {leaving > 0 ? <>
+        <span role="status">{t('سيتم إرسال الرسالة', 'Your message will be sent')}</span>
+        <b aria-hidden>{leaving}</b>
+        <Btn icon={Undo2} onClick={undoSend}>{t('تراجع', 'Undo')}</Btn>
+      </> : <span role="status">{t('جاري الإرسال…', 'Sending…')}</span>}
+    </div>}
+    {/* Hidden, not closed, while it can still be taken back: undo returns it exactly as it was. */}
+    <div hidden={leaving !== null} className={`composer ${big ? 'big' : ''}`} role="dialog" aria-label={t('رسالة', 'Message')}
       onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !(e.target as Element).closest('.compose-ai')) { e.preventDefault(); requestSend(); } }}
       onDragOver={(e) => e.preventDefault()} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); void addFiles(e.dataTransfer.files); } }}>
       <header>
@@ -275,7 +306,7 @@ export function Composer({ start, accounts, onClose, onToast, onChanged }: Props
           {visible.map((f, i) => <span className="chip" key={i}><Paperclip size={14} /><bdi>{f.filename}</bdi><small dir="ltr">{fileSize(bytes(f))}</small><button type="button" aria-label={t('إزالة', 'Remove')} onClick={() => { setFiles(files.filter((x) => x !== f)); touch(); }}>×</button></span>)}</div>}
       </div>
       <footer>
-        <Btn variant="primary" icon={Send} busy={busy === 'send'} disabled={blocked} title={t('إرسال (Ctrl+Enter)', 'Send (Ctrl+Enter)')} onClick={requestSend}>{t('إرسال', 'Send')}</Btn>
+        <Btn variant="primary" icon={Send} disabled={blocked} title={t('إرسال (Ctrl+Enter)', 'Send (Ctrl+Enter)')} onClick={requestSend}>{t('إرسال', 'Send')}</Btn>
         <label className="btn icon ghost" title={t('إرفاق ملف', 'Attach')}><Paperclip size={17} /><input type="file" multiple hidden onChange={(e) => { if (e.target.files) void addFiles(e.target.files); e.target.value = ''; }} /></label>
         <span className="sep" />
         <Btn icon={Bold} variant="ghost" title={t('عريض', 'Bold')} onClick={() => cmd('bold')} />
@@ -293,5 +324,5 @@ export function Composer({ start, accounts, onClose, onToast, onChanged }: Props
         <Btn variant="primary" busy={busy === 'draft'} disabled={blocked} onClick={() => void saveDraft(true)}>{t('حفظ', 'Save')}</Btn>
         <Btn variant="danger" onClick={onClose}>{t('تجاهل', 'Discard')}</Btn><Btn onClick={() => setClosing(false)}>{t('رجوع', 'Cancel')}</Btn></div></div>}
     </div>
-  );
+  </>);
 }

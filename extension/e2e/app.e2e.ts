@@ -157,8 +157,17 @@ test('AI drafts a reply, the user sends it, the original is marked answered', as
   await shot('5-composer');
   assert.match(await page.locator('.editor').innerText(), /Best regards,[\s\S]*منى أحمد/);
   assert.match(ai.seen.at(-1)!.body.messages[0].content, /home visits[\s\S]*قولها تمام/);
+  const unsent = smtp.received.length;
   await button('إرسال', '.composer').click();
-  await page.locator('.composer').waitFor({ state: 'detached' });
+  await page.locator('.undo-send').waitFor();
+  await shot('5b-undo');
+  await button('تراجع', '.undo-send').click();
+  await page.locator('.undo-send').waitFor({ state: 'detached' });
+  assert.match(await page.locator('.editor').innerText(), /Best regards,/, 'the message comes back as it was');
+  await page.waitForTimeout(11_000);
+  assert.equal(smtp.received.length, unsent, 'taken back means never sent');
+  await button('إرسال', '.composer').click();
+  await page.locator('.composer').waitFor({ state: 'detached', timeout: 20_000 });
   const m = smtp.received.at(-1)!;
   assert.deepEqual(m.to, ['sarah@partner.test']);
   assert.match(m.raw, /In-Reply-To: <rich-1@partner\.test>/);
@@ -180,7 +189,7 @@ test('sending: typed addresses count, partial ones block, repeated shortcuts sen
   await page.getByText(/غير مكتمل/).waitFor();
   await c.getByLabel('نسخة', { exact: true }).fill('cc@b.test');
   for (let i = 0; i < 3; i++) await page.keyboard.press('Control+Enter');
-  await c.waitFor({ state: 'detached' });
+  await c.waitFor({ state: 'detached', timeout: 20_000 });
   await page.waitForTimeout(300);
   assert.equal(smtp.received.length, before + 1);
   assert.deepEqual(smtp.received.at(-1)!.to, ['arah@partner.test', 'cc@b.test']);

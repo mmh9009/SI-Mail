@@ -284,6 +284,9 @@ button.stat:hover{border-color:var(--accent);transform:translateY(-2px)}
 .quoted iframe{width:100%;height:220px;margin-top:8px;border:1px solid var(--line);border-radius:6px;background:#fff;color-scheme:light}
 .ask{position:absolute;inset:0;z-index:5;display:grid;place-content:center;gap:16px;text-align:center;background:color-mix(in srgb,var(--panel) 94%,transparent);font-size:17px}
 
+.composer[hidden]{display:none}
+.undo-send{position:fixed;z-index:70;bottom:22px;inset-inline:0;margin-inline:auto;width:max-content;max-width:calc(100vw - 32px);display:flex;align-items:center;gap:12px;padding:10px 16px;border-radius:6px;background:var(--panel);color:var(--ink);border:1px solid var(--line);box-shadow:var(--float);animation:up .22s ease-out}
+.undo-send b{min-width:2ch;text-align:center;font-variant-numeric:tabular-nums;font-size:18px}
 .toast{position:fixed;z-index:80;top:22px;inset-inline:0;margin-inline:auto;width:max-content;display:flex;align-items:center;gap:10px;max-width:min(480px,calc(100vw - 52px));padding:10px 16px;border-radius:6px;background:var(--panel);color:var(--ink);border:1px solid var(--line);box-shadow:var(--float);cursor:pointer;overflow-wrap:anywhere}
 .toast svg{flex:none;color:var(--green)}
 .toast.bad{background:var(--red-soft);color:var(--red);border-color:currentColor}
