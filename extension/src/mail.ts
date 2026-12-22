@@ -56,6 +56,22 @@ export function frameDoc(html: string, allowRemote: boolean): string {
 
 export const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
 const isArabic = (s: string) => /[\u0600-\u06FF]/.test(s);
+const letters = (s: string, r: RegExp) => s.match(r)?.length ?? 0;
+/** An Arabic sentence that starts with, or contains, some English is still written right to left. */
+const direction = (s: string) => (isArabic(s) && letters(s, /[\u0600-\u06FF]/g) * 2 >= letters(s, /[A-Za-z]/g) ? 'rtl' : 'ltr');
+
+const FALLBACK = "'Segoe UI',Tahoma,Arial,sans-serif";
+/**
+ * Mail carries the name of a typeface, not the typeface. Thmanyah's licence forbids hosting it or sending it along, so
+ * it shows where it is installed; elsewhere the openly licensed IBM Plex Sans Arabic is offered, then a system font.
+ */
+export const MAIL_FONTS = {
+  thmanyah: `'thmanyah sans','IBM Plex Sans Arabic',${FALLBACK}`,
+  plex: `'IBM Plex Sans Arabic',${FALLBACK}`,
+  classic: FALLBACK,
+};
+/** Outlook for Windows would turn unknown typefaces into Times New Roman, so it gets the system font by name. */
+const mailHead = (font: keyof typeof MAIL_FONTS) => (font === 'classic' ? '' : `<!--[if !mso]><!--><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;700&amp;display=swap"><!--<![endif]--><!--[if mso]><style>.si-mail{font-family:${FALLBACK} !important}</style><![endif]-->`);
 
 /** Plain text → paragraphs, each with its own direction so mixed Arabic/English stays readable for the recipient. */
 export const textToHtml = (text: string): string =>
@@ -123,7 +139,7 @@ export function splitDraft(html: string): { body: string; quote: string } {
 }
 
 /** Editor DOM + quote → final HTML. Pasted data: images become cid attachments because most clients drop data: URLs. */
-export function finalizeHtml(editor: HTMLElement, quote: string): Pick<OutgoingMessage, 'html' | 'text'> & { inline: OutgoingMessage['attachments'] } {
+export function finalizeHtml(editor: HTMLElement, quote: string, font: keyof typeof MAIL_FONTS): Pick<OutgoingMessage, 'html' | 'text'> & { inline: OutgoingMessage['attachments'] } {
   // An inert document: restoring parked image addresses here must not load them.
   const copy = document.implementation.createHTMLDocument('').importNode(editor, true);
   const inline: OutgoingMessage['attachments'] = [];
@@ -135,9 +151,11 @@ export function finalizeHtml(editor: HTMLElement, quote: string): Pick<OutgoingM
     inline.push({ filename: `image-${inline.length + 1}.${m[1]!.split('/')[1]!.replace(/\W.*/, '')}`, mime: m[1]!, base64: m[2]!, contentId });
     img.setAttribute('src', `cid:${contentId}`);
   });
+  // Pressing Enter copies the direction of the line above, so it is worked out again from what each line says.
+  copy.querySelectorAll('div,p,ul,ol,li,h1,h2,h3').forEach((n) => { if (/\p{L}/u.test(n.textContent ?? '')) n.setAttribute('dir', direction(n.textContent!)); });
   const quoteText = quote ? `\n\n${plainText({ html: quote } as MessageFull)}` : '';
   return {
-    html: `<div style="font-family:'Segoe UI',Tahoma,Arial,sans-serif;font-size:15px;line-height:1.6">${copy.innerHTML}</div>${quote ? `<div class="${QUOTE}">${quote}</div>` : ''}`,
+    html: `<!doctype html><html><head><meta charset="utf-8">${mailHead(font)}</head><body><div class="si-mail" dir="${direction(copy.textContent ?? '')}" style="font-family:${MAIL_FONTS[font]};font-size:16px;line-height:1.75">${copy.innerHTML}</div>${quote ? `<div class="${QUOTE}">${quote}</div>` : ''}</body></html>`,
     text: editor.innerText.replace(/\n{3,}/g, '\n\n').trim() + quoteText, inline,
   };
 }

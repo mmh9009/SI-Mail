@@ -17,7 +17,8 @@ import type { Store, Vault } from './store.ts';
 import { extensionVersion, Updater } from './update.ts';
 
 const FIRST_UPDATE_CHECK_MS = 5_000;
-const UPDATE_CHECK_MS = 6 * 3_600_000;
+const UPDATE_CHECK_MS = 3_600_000;
+const FILES_CHECK_MS = 15_000;
 const AI_IDS: AiProviderId[] = ['anthropic', 'openai', 'gemini'];
 const pwKey = (id: string) => `account:${id}`;
 const aiKey = (id: AiProviderId) => `ai:${id}`;
@@ -45,6 +46,7 @@ export class Engine {
   private base?: string;
   private updater: Updater;
   private updateTimer?: NodeJS.Timeout;
+  private filesTimer?: NodeJS.Timeout;
 
   /** `base`: installation folder, when installed. */
   constructor(store: Store, vault: Vault, emit: Emit, { config = appConfig, base }: { config?: AppConfig; base?: string } = {}) {
@@ -65,14 +67,25 @@ export class Engine {
     this.updateTimer.unref();
   }
 
+  /** Lets the extension pick up files that something else replaced, instead of asking the user to reload it. */
+  private watchFiles(): void {
+    let told = VERSION;
+    this.filesTimer = setInterval(() => void extensionVersion(this.base).then((version) => {
+      if (version && version !== told) { told = version; this.emit('files.changed', { version }); }
+    }), FILES_CHECK_MS);
+    this.filesTimer.unref();
+  }
+
   /** Connects every account in the background so new-mail notifications work without opening the app. */
   async start(): Promise<void> {
     if (this.config.updateUrl) this.watchUpdates(FIRST_UPDATE_CHECK_MS);
+    if (this.base) this.watchFiles();
     for (const a of (await this.store.get()).accounts) void this.provider(a.id).catch(() => {});
   }
 
   async stop(): Promise<void> {
     clearTimeout(this.updateTimer);
+    clearInterval(this.filesTimer);
     for (const f of this.flows.values()) f.cancel();
     for (const s of this.streams.values()) s.abort();
     await Promise.allSettled([...this.providers.values()].map(async (p) => (await p).close()));

@@ -1,10 +1,10 @@
-import { Bold, Italic, Link2, List, ListOrdered, Maximize2, Minimize2, Paperclip, Send, Sparkles, Square, Underline, Undo2, X } from 'lucide-react';
+import { Bold, Italic, Link2, List, ListOrdered, Maximize2, Minimize2, Paperclip, Send, PenLine, Square, Underline, Undo2, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AccountConfig, Address, AiLang, AttachmentData, MessageFull, MessageRef, OutgoingMessage, Tone } from '../../../shared/types.ts';
 import { remember } from '../contacts.ts';
-import { fileSize, t } from '../i18n.ts';
+import { fileSize, prefs, savePrefs, t, type Prefs } from '../i18n.ts';
 import {
-  cleanForEditor, cleanHtml, emailForAi, fileToBase64, finalizeHtml, frameDoc, hasCid, quoteHtml, recipients, replaceCids, replySubject, splitDraft, textToHtml, type ComposeMode,
+  cleanForEditor, cleanHtml, emailForAi, fileToBase64, finalizeHtml, frameDoc, hasCid, MAIL_FONTS, quoteHtml, recipients, replaceCids, replySubject, splitDraft, textToHtml, type ComposeMode,
 } from '../mail.ts';
 import { errorText, rpc } from '../rpc.ts';
 import { ToneLang, useAi } from './ai.tsx';
@@ -41,6 +41,7 @@ export function Composer({ start, accounts, onClose, onToast, onChanged }: Props
   const [loadError, setLoadError] = useState('');
   const [busy, setBusy] = useState<'' | 'send' | 'draft'>('');
   const [big, setBig] = useState(false);
+  const [font, setFont] = useState(prefs.mailFont);
   const [closing, setClosing] = useState(false);
   const [draftRef, setDraftRef] = useState<Draft | undefined>(mode === 'draft' && o ? { accountId: start.account.id, folderId: o.folderId, id: o.id } : undefined);
   const editor = useRef<HTMLDivElement>(null);
@@ -140,7 +141,7 @@ export function Composer({ start, accounts, onClose, onToast, onChanged }: Props
   // ---------- Send / save ----------
   const build = (): OutgoingMessage => {
     const q = withQuote ? quote : '';
-    const { html, text, inline } = finalizeHtml(editor.current!, q);
+    const { html, text, inline } = finalizeHtml(editor.current!, q, font);
     const attached = files.filter((f) => !f.contentId || hasCid(html, f.contentId));
     // A stored draft no longer knows its original; the last reference is the message it answers.
     const inReplyTo = isReply ? o?.messageId : mode === 'draft' ? o?.references.at(-1) : undefined;
@@ -238,7 +239,7 @@ export function Composer({ start, accounts, onClose, onToast, onChanged }: Props
         <div className="line"><span>{t('الموضوع', 'Subject')}</span><input className="grow bare" dir="auto" aria-label={t('الموضوع', 'Subject')} value={subject} onChange={(e) => { setSubject(e.target.value); touch(); }} /></div>
 
         <section className={`compose-ai ai-card ${ai.busy ? 'busy' : ''}`}>
-          <div className="row"><span className="spark"><Sparkles size={18} /></span>
+          <div className="row"><span className="spark"><PenLine size={18} /></span>
             <input className="grow" dir="auto" value={notes} onChange={(e) => setNotes(e.target.value)} aria-label={t('تعليمات للذكاء الاصطناعي', 'Instructions for AI')}
               onKeyDown={(e) => { if (e.key === 'Enter' && !ai.busy && (notes.trim() || isReply)) { e.preventDefault(); void draft({ notes, tone, lang }); } }}
               placeholder={t('قول عايز تكتب إيه…', 'Say what you want to write…')} />
@@ -255,7 +256,7 @@ export function Composer({ start, accounts, onClose, onToast, onChanged }: Props
           {ai.error && <p className="error">{ai.error}</p>}
         </section>
 
-        <div ref={editor} className="editor" contentEditable={!ai.busy && busy !== 'send'} suppressContentEditableWarning role="textbox" aria-multiline aria-label={t('نص الرسالة', 'Message text')} dir="auto"
+        <div ref={editor} className="editor" contentEditable={!ai.busy && busy !== 'send'} suppressContentEditableWarning role="textbox" aria-multiline aria-label={t('نص الرسالة', 'Message text')} dir="auto" style={{ fontFamily: MAIL_FONTS[font] }}
           onInput={touch}
           onPaste={(e) => {
             const imgs = [...e.clipboardData.files].filter((f) => f.type.startsWith('image/'));
@@ -282,6 +283,8 @@ export function Composer({ start, accounts, onClose, onToast, onChanged }: Props
         <Btn icon={List} variant="ghost" title={t('قائمة', 'Bullets')} onClick={() => cmd('insertUnorderedList')} />
         <Btn icon={ListOrdered} variant="ghost" title={t('قائمة مرقمة', 'Numbered')} onClick={() => cmd('insertOrderedList')} />
         <Btn icon={Link2} variant="ghost" title={t('رابط', 'Link')} onClick={link} />
+        <select className="font" title={t('خط الرسالة', 'Message font')} aria-label={t('خط الرسالة', 'Message font')} value={font} onChange={(e) => { const mailFont = e.target.value as Prefs['mailFont']; setFont(mailFont); void savePrefs({ mailFont }); }}>
+          <option value="thmanyah">{t('ثمانية', 'Thmanyah')}</option><option value="plex">IBM Plex</option><option value="classic">Segoe UI</option></select>
         <span className="grow" />
         <Btn variant="ghost" busy={busy === 'draft'} disabled={blocked} onClick={() => void saveDraft(false)}>{t('حفظ كمسودة', 'Save draft')}</Btn>
       </footer>

@@ -218,6 +218,8 @@ export interface EngineEvents {
   'ai.delta': { streamId: string; text: string };
   'mail.new': { accountId: string; folderId: string; count: number; latest?: { from: string; subject: string } };
   'update.available': UpdateStatus;
+  /** Another browser or an installer replaced the files on disk */
+  'files.changed': { version: string };
 }
 
 export type ErrorCode = 'auth' | 'signin' | 'network' | 'tls' | 'handshake' | 'not_found' | 'ai_key' | 'ai' | 'cancelled' | 'invalid' | 'internal';

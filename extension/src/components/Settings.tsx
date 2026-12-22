@@ -1,6 +1,7 @@
-import { ArrowRight, Bot, Check, KeyRound, Languages, Mail, Pencil, Plus, LogIn, SlidersHorizontal, Sparkles, Trash2, Zap } from 'lucide-react';
+import { ArrowRight, Bot, Check, KeyRound, Languages, Mail, Pencil, Plus, LogIn, SlidersHorizontal, PenLine, Trash2, Zap } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { AccountConfig, AiProviderId, AiSettingsView, DecideView, OAuthId, Security, ServerEndpoint, UpdateStatus } from '../../../shared/types.ts';
+import { chime } from '../chime.ts';
 import { prefs, savePrefs, t, type Prefs } from '../i18n.ts';
 import { errorText, rpc, type RpcError } from '../rpc.ts';
 import { DecideSettingsForm } from './Decide.tsx';
@@ -50,7 +51,7 @@ function Accounts({ accounts, onAccounts, onToast }: Props) {
   };
   const welcome = !accounts.length && <section className="hero">
     <h1>{t('أهلًا بك في SI-Mail', 'Welcome to SI-Mail')}</h1><p>{t('أضف حساب بريدك وابدأ خلال دقيقة.', 'Add your mail account and start in a minute.')}</p>
-    <div className="points"><span><Sparkles size={17} />{t('يلخّص ويصيغ الردود', 'Summarizes and drafts replies')}</span><span><Languages size={17} />{t('عربي وإنجليزي', 'Arabic and English')}</span><span><KeyRound size={17} />{t('كلمة المرور في خزنة جهازك', 'Password stays in your keychain')}</span></div>
+    <div className="points"><span><PenLine size={17} />{t('يلخّص ويصيغ الردود', 'Summarizes and drafts replies')}</span><span><Languages size={17} />{t('عربي وإنجليزي', 'Arabic and English')}</span><span><KeyRound size={17} />{t('كلمة المرور في خزنة جهازك', 'Password stays in your keychain')}</span></div>
   </section>;
   if (edit) return <>{welcome}<AccountForm key={edit.id} initial={edit} canCancel={!!accounts.length} onCancel={() => setEdit(null)} onDone={async (warning) => { await onAccounts(); setEdit(null); onToast(warning || t('حُفظ الحساب', 'Account saved'), !!warning); }} /></>;
   return <>
@@ -216,6 +217,7 @@ function General({ onPrefs, onUpdateCheck, composing }: Props) {
       <Field label={t('المظهر', 'Theme')}><select value={p.theme} onChange={(e) => set({ theme: e.target.value as Prefs['theme'] })}><option value="auto">{t('حسب النظام', 'System')}</option><option value="light">{t('فاتح', 'Light')}</option><option value="dark">{t('داكن', 'Dark')}</option></select></Field>
     </div>
     <label className="check"><input type="checkbox" checked={p.notifications} onChange={(e) => set({ notifications: e.target.checked })} /> {t('إشعار عند وصول بريد جديد', 'Notify me about new mail')}</label>
+    <label className="check"><input type="checkbox" checked={p.sound} onChange={(e) => { set({ sound: e.target.checked }); if (e.target.checked) void chime().catch(() => {}); }} /> {t('نغمة خفيفة عند وصول بريد جديد', 'Play a soft sound for new mail')}</label>
     <label className="check"><input type="checkbox" checked={p.remoteImages} onChange={(e) => set({ remoteImages: e.target.checked })} /> {t('عرض الصور الخارجية دائمًا (يكشف للمرسل أنك فتحت الرسالة)', 'Always show remote images (tells senders you opened the message)')}</label>
     <UpdateSettings onStatus={onUpdateCheck} composing={composing} />
   </>;

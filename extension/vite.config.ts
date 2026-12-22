@@ -20,7 +20,7 @@ export default defineConfig({
   build: {
     outDir: '../dist/extension', emptyOutDir: true, target: 'chrome120', modulePreload: { polyfill: false }, assetsInlineLimit: 0,
     rollupOptions: {
-      input: { app: 'extension/app.html', background: 'extension/src/background.ts' },
+      input: { app: 'extension/app.html', sound: 'extension/sound.html', background: 'extension/src/background.ts' },
       output: { entryFileNames: (c) => (c.name === 'background' ? 'background.js' : 'assets/[name]-[hash].js') },
     },
   },

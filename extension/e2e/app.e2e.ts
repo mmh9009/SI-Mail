@@ -7,6 +7,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, test } from 'node:test';
+import { simpleParser } from 'mailparser';
 import { chromium, type BrowserContext, type Page } from 'playwright';
 import { makeRelease, newKey, startDecide, startOAuth, startUpdates } from '../../engine/test/helpers/cloud.ts';
 import { startFakeAi } from '../../engine/test/helpers/fake-ai.ts';
@@ -63,6 +64,8 @@ before(async () => {
   page.on('pageerror', (e) => problems.push(e.message));
   page.on('dialog', (d) => void d.accept());
   await page.goto(url);
+  // Adding the extension opens the app by itself; keep only the tab the tests drive.
+  for (const p of ctx.pages()) if (p !== page && p.url().startsWith('chrome-extension:')) await p.close();
 });
 after(async () => { await ctx?.close(); imap.imap.close(); smtp.smtp.close(); tokenSmtp.smtp.close(); for (const x of [ai, oauth, decide, updates]) x.server.close(); tracker.close(); await rm(dir, { recursive: true, force: true }); });
 
@@ -337,6 +340,48 @@ test('switch between accounts by letter; the open one stays open', async () => {
   await page.locator('.sidebar .nav', { hasText: 'الوارد' }).click();
 });
 
+test('mail typed in Arabic and English reaches the recipient with a good font and the right direction', async () => {
+  await button('رسالة جديدة').click();
+  const c = page.locator('.composer');
+  await c.getByLabel('إلى', { exact: true }).fill('font@partner.test');
+  await page.keyboard.press('Enter');
+  await c.getByLabel('الموضوع').fill('خط');
+  await c.locator('.editor').click({ position: { x: 200, y: 12 } });
+  await page.keyboard.type('مرحبا بكم في مشروع SI-Mail');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Hello from SI-Mail');
+  await shot('17-font');
+  await button('إرسال', '.composer').click();
+  await c.waitFor({ state: 'detached' });
+  const raw = [...smtp.received, ...tokenSmtp.received].find((m) => m.to.includes('font@partner.test'))!.raw;
+  const { html } = await simpleParser(raw);
+  if (shots) await writeFile(join(shots, 'sent.html'), html as string);
+  assert.match(html as string, /font-family:\s*'thmanyah sans','IBM Plex Sans Arabic'/);
+  assert.match(html as string, /<div[^>]* dir="rtl"[^>]*>مرحبا/);
+  assert.match(html as string, /<div[^>]* dir="ltr"[^>]*>Hello/);
+});
+
+test('new mail plays a sound and marks the toolbar button and the tab in red until the user looks', async () => {
+  const worker = ctx.serviceWorkers()[0]!;
+  const badge = () => worker.evaluate(() => chrome.action.getBadgeText({}));
+  // Playwright reports every page as focused, so another tab in front has to be spelled out.
+  const other = await ctx.newPage();
+  await other.bringToFront();
+  await page.evaluate(() => { document.hasFocus = () => false; });
+  await worker.evaluate(() => { (globalThis as any).heard = new Promise((r) => chrome.runtime.onMessage.addListener((m) => { if (m.chimed) r(m.chimed); })); });
+  imap.imap.appendMessage('INBOX', [], false, ARABIC);
+  assert.equal(await worker.evaluate(() => (globalThis as any).heard), 'running', 'the audio device really played');
+  await page.waitForFunction(() => /^\(2\)/.test(document.title)); // both accounts read the same test mailbox
+  assert.equal(await badge(), '2');
+  await page.waitForFunction(() => document.querySelector<HTMLLinkElement>('link[rel=icon]')!.href.startsWith('data:'));
+  if (shots) await writeFile(join(shots, 'favicon.png'), Buffer.from((await page.evaluate(() => document.querySelector<HTMLLinkElement>('link[rel=icon]')!.href)).split(',')[1]!, 'base64'));
+  await other.close();
+  await page.bringToFront();
+  await page.evaluate(() => { document.hasFocus = () => true; window.dispatchEvent(new Event('focus')); });
+  await page.waitForFunction(() => document.title === 'SI-Mail');
+  assert.equal(await badge(), '');
+});
+
 test('updates: a notice can wait, a required one blocks, installing brings the app back', async () => {
   const built: Record<string, Buffer> = { 'engine/engine.mjs': await readFile('dist/engine/engine.mjs') };
   for (const e of await readdir('dist/extension', { recursive: true, withFileTypes: true })) {
@@ -350,6 +395,15 @@ test('updates: a notice can wait, a required one blocks, installing brings the a
     updates.site.data = r.data;
     updates.site.manifest = { version, mandatory, notes: { ar: ['دعم حسابات Google'] }, package: r.package };
   };
+  // What an automatic update opens afterwards: the same folder and message.
+  await page.locator('.msg', { hasText: 'Updated price list' }).locator('.msg-main').click();
+  await page.locator('.reader').getByText('Updated price list').first().waitFor();
+  await page.goto('about:blank');
+  await page.goto(`${url}#resume`);
+  await page.locator('.reader').getByText('Updated price list').first().waitFor();
+  assert.equal(page.url(), url);
+  const autoUpdate = (on: boolean) => page.evaluate((v) => chrome.storage.local.get('prefs').then(({ prefs }) => chrome.storage.local.set({ prefs: { ...(prefs as object), autoUpdate: v } })), on);
+  await autoUpdate(false);
   await publish('9.9.9', false);
   await page.reload();
   await page.locator('.update-bar').getByText('دعم حسابات Google').waitFor();
@@ -358,13 +412,12 @@ test('updates: a notice can wait, a required one blocks, installing brings the a
   assert.equal(await page.locator('.update-bar').count(), 0);
 
   await publish('9.9.9', true);
-  await page.evaluate(() => chrome.storage.local.get('prefs').then(({ prefs }) => chrome.storage.local.set({ prefs: { ...(prefs as object), autoUpdate: false } })));
   await page.reload();
   await page.getByRole('heading', { name: 'تحديث مطلوب' }).waitFor();
   assert.equal(await page.locator('.sidebar').count(), 0);
   await shot('14-update-required');
   const back = ctx.waitForEvent('page', { timeout: 20_000 });
-  await page.evaluate(() => chrome.storage.local.get('prefs').then(({ prefs }) => chrome.storage.local.set({ prefs: { ...(prefs as object), autoUpdate: true } })));
+  await autoUpdate(true);
   await button('حدّث الآن').click();
   page = await back;
   await page.waitForLoadState();
@@ -388,5 +441,17 @@ test('updates: a notice can wait, a required one blocks, installing brings the a
   page = await auto;
   await page.waitForLoadState();
   assert.equal(await page.evaluate(() => chrome.runtime.getManifest().version), '9.9.10');
+  assert.equal(await page.locator('.update-bar').getByRole('button', { name: 'حدّث الآن' }).count(), 0);
+
+  // Files replaced from outside (an installer, another browser) are picked up too, even while the app is on screen.
+  await page.clock.install();
+  const file = join(dir, 'app/extension/manifest.json');
+  await writeFile(file, (await readFile(file, 'utf8')).replace('9.9.10', '9.9.11'));
+  const outside = ctx.waitForEvent('page', { timeout: 25_000 });
+  await new Promise((r) => setTimeout(r, 16_000)); // the engine looks at the files every 15 s
+  await page.clock.fastForward(5 * 60_000 + 1000);
+  page = await outside;
+  await page.waitForLoadState();
+  assert.equal(await page.evaluate(() => chrome.runtime.getManifest().version), '9.9.11');
   assert.deepEqual(problems, []);
 });

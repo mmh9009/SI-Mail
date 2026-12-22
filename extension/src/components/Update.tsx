@@ -10,12 +10,22 @@ export function useUpdate(): { status: UpdateStatus | null; check: () => Promise
   const [status, setStatus] = useState<UpdateStatus | null>(null);
   const check = useCallback(async () => { const s = await rpc('update.check'); setStatus(s); return s; }, []);
   // Being offline must never stop anyone from reading mail, so a failed check is silent here.
-  useEffect(() => { void check().catch(() => {}); return on('update.available', setStatus); }, [check]);
+  useEffect(() => {
+    let last = 0;
+    const look = () => { if (!document.hidden && Date.now() - last > RECHECK_MS) { last = Date.now(); void check().catch(() => {}); } };
+    look();
+    document.addEventListener('visibilitychange', look);
+    const off = on('update.available', setStatus);
+    return () => { off(); document.removeEventListener('visibilitychange', look); };
+  }, [check]);
   return { status, check };
 }
 
-/** How long the tab must stay in the background before an update may reload it. */
-const AWAY_MS = 60_000;
+/** Coming back to the app looks for an update again after this long. */
+const RECHECK_MS = 15 * 60_000;
+/** How long the tab must stay in the background, or untouched on screen, before an update may reload it. */
+const AWAY_MS = 30_000;
+const STILL_MS = 5 * 60_000;
 /** `busy`: something is open that a reload would throw away. */
 export function useIdleReport(busy: boolean): void {
   useEffect(() => {
@@ -24,11 +34,18 @@ export function useIdleReport(busy: boolean): void {
     const look = () => {
       clearTimeout(timer);
       setIdle(false);
-      if (document.hidden && !busy) timer = setTimeout(() => setIdle(!typed()), AWAY_MS);
+      if (busy) return;
+      timer = document.hidden ? setTimeout(() => setIdle(!typed()), AWAY_MS)
+        // On screen, an AI answer may still be being read.
+        : setTimeout(() => setIdle(!typed() && !document.querySelector('.ai-out')), STILL_MS);
     };
+    let moved = 0;
+    const active = () => { if (Date.now() - moved > 1000) { moved = Date.now(); look(); } };
+    const signs = ['pointermove', 'pointerdown', 'keydown', 'wheel'] as const;
     look();
     document.addEventListener('visibilitychange', look);
-    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', look); };
+    for (const s of signs) window.addEventListener(s, active, { passive: true, capture: true });
+    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', look); for (const s of signs) window.removeEventListener(s, active, { capture: true }); };
   }, [busy]);
 }
 
@@ -82,9 +99,18 @@ function Install({ s, auto }: { s: UpdateStatus; auto?: boolean }) {
 
 export function UpdateBanner({ s, composing }: { s: UpdateStatus; composing: boolean }) {
   const [hidden, setHidden] = useState('');
+  const [failed, setFailed] = useState('');
+  useEffect(() => {
+    void chrome.storage.local.get<{ updateFailed?: string }>('updateFailed').then((x) => setFailed(x.updateFailed ?? ''));
+    const f = (c: Record<string, chrome.storage.StorageChange>) => { if (c.updateFailed) setFailed(String(c.updateFailed.newValue ?? '')); };
+    chrome.storage.onChanged.addListener(f);
+    return () => chrome.storage.onChanged.removeListener(f);
+  }, []);
   // Installing reloads the app, so it is not offered while a message is being written.
   if (!s.available || composing || hidden === s.latest) return null;
-  return <aside className="update-bar" role="status"><Download size={18} /><div className="grow"><b>{t(`الإصدار ${s.latest} متاح`, `Version ${s.latest} is available`)}</b><Notes s={s} />{s.canInstall && prefs.autoUpdate && <small className="muted">{t('سيُثبَّت وحده عندما تترك هذه الصفحة.', 'It installs by itself when you leave this page.')}</small>}</div><Install s={s} />
+  // It is about to happen by itself; nothing to ask.
+  if (s.canInstall && prefs.autoUpdate && failed !== s.latest) return null;
+  return <aside className="update-bar" role="status"><Download size={18} /><div className="grow"><b>{t(`الإصدار ${s.latest} متاح`, `Version ${s.latest} is available`)}</b><Notes s={s} /></div><Install s={s} />
     <Btn icon={X} variant="ghost" title={t('لاحقًا', 'Later')} onClick={() => setHidden(s.latest!)} /></aside>;
 }
 

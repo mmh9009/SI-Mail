@@ -7,8 +7,10 @@
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApFGuDnydUDO6hu6c7suci1Ad3c71fs7oQzqXsDO3eFxbhkXcZ+ruC4YgKT1jxYlQ0fhfi6GOqGGWE7ur3mVbEE5q7M1ZxEcpDHlGBB966xduJhBz20yDGRnEL5ea3mMaVVNBOPGMJw+atIYdBCd+0/WgIbMVe+CHcqlyxlk8cqVwO0qBhfTWmWlvo7qf0Dhbzw3iIeOsoP1NZPwYkuiB9OD14R3aLlKGHpgGvUUHOKIgTE2CxoJSy+qe0gJ2qIBIqGgS+Vy/OiPE7xGMv2VNgd8OoX3T1Yzk6ctiEdga662FyigNArGLVcElJsurzBf34Sg2L8S3Wx8TvXmdf90hpwIDAQAB",
   "minimum_chrome_version": "120",
   "permissions": [
+    "alarms",
     "nativeMessaging",
     "notifications",
+    "offscreen",
     "storage"
   ],
   "background": {

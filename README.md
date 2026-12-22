@@ -76,7 +76,8 @@ The public configuration ships with empty OAuth fields. Configure a provider in 
 - **Credentials.** The engine stores mail passwords, OAuth refresh tokens, and AI API keys in the operating system's credential store. Add accounts and API keys through SI-Mail's settings. Redact credentials from logs, screenshots, and issue reports.
 - **Message rendering.** Email HTML is sandboxed with scripts disabled. Remote images are blocked until you choose to load them.
 - **AI data sharing.** AI actions send relevant content to the selected provider. For example, summarization sends message text and inbox prioritization sends sender details, subject lines, and previews. When automatic classification is enabled, opening a message can send its content to the classification provider. Classification is off by default.
-- **Updates.** The local engine checks the published manifest and verifies each update package using the configured public signing key before installing it. By default, updates install by themselves while SI-Mail is closed or has been in a background tab for a minute with no draft or settings open. You can turn this off in **Settings → General**.
+- **Fonts in sent mail.** Unless you choose Segoe UI in the composer, sent messages link to IBM Plex Sans Arabic on Google Fonts, so a recipient's mail program may load it from Google.
+- **Updates.** The local engine checks the published manifest and verifies each update package using the configured public signing key before installing it. By default, updates install by themselves while SI-Mail is closed, in a background tab, or untouched for five minutes, with no draft or settings open. The open message is restored afterwards. You can turn this off in **Settings → General**.
 
 ## Development
 

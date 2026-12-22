@@ -53,7 +53,8 @@ function onEngine(m: EngineMessage): void {
   if ('event' in m) {
     for (const p of pages) post(p, m);
     if (m.event === 'update.available') { available = m.data as UpdateStatus; void announce(available); void step(); }
-    if (m.event === 'mail.new') void notify(m.data as EngineEvents['mail.new']);
+    if (m.event === 'files.changed') void syncFiles().catch(() => {});
+    if (m.event === 'mail.new') void arrived(m.data as EngineEvents['mail.new']);
     return;
   }
   const mine = own.get(m.id);
@@ -64,15 +65,56 @@ function onEngine(m: EngineMessage): void {
   void step();
 }
 
-async function notify(n: EngineEvents['mail.new']): Promise<void> {
-  const { prefs } = await chrome.storage.local.get<{ prefs?: { notifications?: boolean; lang?: string } }>('prefs');
-  if (prefs?.notifications === false) return;
+// ---------- New mail: sound, red badge, notification ----------
+/** The app is the active tab of the window in front. */
+async function looking(): Promise<boolean> {
   const tabs = await chrome.runtime.getContexts({ contextTypes: ['TAB' as chrome.runtime.ContextType] });
   const focused = await chrome.windows.getLastFocused({ populate: true }).catch(() => null);
-  if (focused?.focused && tabs.some((t) => focused.tabs?.some((x) => x.active && x.id === t.tabId))) return;
-  const en = prefs?.lang === 'en';
+  return !!focused?.focused && tabs.some((t) => focused.tabs?.some((x) => x.active && x.id === t.tabId));
+}
+
+/** One at a time, so that two accounts receiving together are both counted. */
+let counting: Promise<unknown> = Promise.resolve();
+async function arrived(n: EngineEvents['mail.new']): Promise<void> {
+  const { prefs } = await chrome.storage.local.get<{ prefs?: { notifications?: boolean; sound?: boolean; lang?: string } }>('prefs');
+  if (prefs?.sound !== false) void playSound();
+  if (await looking()) return;
+  counting = counting.then(async () => {
+    const { fresh = 0 } = await chrome.storage.local.get<{ fresh?: number }>('fresh');
+    await chrome.storage.local.set({ fresh: fresh + n.count });
+  }).catch(() => {});
+  if (prefs?.notifications !== false) await notify(n, prefs?.lang === 'en');
+}
+
+/** `fresh` = mail that arrived since the user last looked; the app page resets it. */
+async function badge(fresh: number): Promise<void> {
+  await chrome.action.setBadgeBackgroundColor({ color: '#d92d20' });
+  await chrome.action.setBadgeTextColor({ color: '#ffffff' });
+  await chrome.action.setBadgeText({ text: !fresh ? '' : fresh > 99 ? '99+' : String(fresh) });
+}
+chrome.storage.onChanged.addListener((c) => { if (c.fresh) void badge(Number(c.fresh.newValue) || 0); });
+void chrome.storage.local.get<{ fresh?: number }>('fresh').then(({ fresh = 0 }) => badge(fresh));
+
+let playing = false;
+async function playSound(): Promise<void> {
+  if (playing) return;
+  playing = true;
+  try {
+    const done = new Promise<void>((resolve) => {
+      const heard = (m: unknown) => { if ((m as { chimed?: string })?.chimed) { chrome.runtime.onMessage.removeListener(heard); resolve(); } };
+      chrome.runtime.onMessage.addListener(heard);
+      setTimeout(() => heard({ chimed: 'late' }), 5000);
+    });
+    await chrome.offscreen.createDocument({ url: 'sound.html', reasons: ['AUDIO_PLAYBACK' as chrome.offscreen.Reason], justification: 'New mail sound' });
+    await done;
+    await chrome.offscreen.closeDocument();
+  } catch { /* mail matters more than its sound */ } finally { playing = false; }
+}
+
+async function notify(n: EngineEvents['mail.new'], en: boolean): Promise<void> {
   await chrome.notifications.create(`mail-${Date.now()}`, {
-    type: 'basic', iconUrl: 'icons/icon128.png',
+    // SI-Mail has its own sound, with its own switch.
+    type: 'basic', silent: true, iconUrl: 'icons/icon128.png',
     title: n.latest?.from || (en ? 'New mail' : 'بريد جديد'),
     message: n.latest?.subject || (en ? `${n.count} new messages` : `${n.count} رسائل جديدة`),
   });
@@ -96,9 +138,9 @@ async function reopen(): Promise<void> {
   if (!r) return;
   await chrome.storage.local.remove('reopen');
   if (Date.now() - r.at > 60_000) return;
-  if (r.active) return openApp();
-  // Back where it was, without pulling the user away from what they are doing.
-  await chrome.tabs.create({ url: APP, active: false, windowId: r.windowId, index: r.index }).catch(() => chrome.tabs.create({ url: APP, active: false }));
+  // Back where it was, on the same message, without pulling the user away from what they are doing.
+  const url = `${APP}#resume`;
+  await chrome.tabs.create({ url, active: r.active, windowId: r.windowId, index: r.index }).catch(() => chrome.tabs.create({ url, active: r.active }));
 }
 
 // ---------- Automatic updates ----------
@@ -122,7 +164,8 @@ async function step(): Promise<void> {
       if (tried?.version === available.latest && Date.now() - tried!.at < SAME_VERSION_AGAIN_MS) return;
       const s = available;
       await chrome.storage.local.set({ tried: { version: s.latest!, at: Date.now() } });
-      await call('update.install');
+      try { await call('update.install'); } catch (e) { await chrome.storage.local.set({ updateFailed: s.latest }); throw e; }
+      await chrome.storage.local.remove('updateFailed');
       await chrome.storage.local.set({ updated: { version: s.latest!, notes: s.notes } satisfies Updated });
       available = null;
       reloadDue = true;
@@ -132,7 +175,7 @@ async function step(): Promise<void> {
       const [ctx] = await chrome.runtime.getContexts({ contextTypes: ['TAB' as chrome.runtime.ContextType] });
       if (ctx) {
         const tab = await chrome.tabs.get(ctx.tabId).catch(() => null);
-        await chrome.storage.local.set({ reopen: { at: Date.now(), active: false, windowId: tab?.windowId, index: tab?.index } satisfies Reopen });
+        await chrome.storage.local.set({ reopen: { at: Date.now(), active: tab?.active ?? false, windowId: tab?.windowId, index: tab?.index } satisfies Reopen });
       }
       chrome.runtime.reload();
     }
@@ -179,6 +222,9 @@ chrome.notifications.onClicked.addListener((id) => { chrome.notifications.clear(
 void reopen();
 // An open native port keeps the worker alive, so new-mail notifications work with the app tab closed.
 chrome.runtime.onStartup.addListener(() => { engine(); });
+// Brings the engine back if it stopped, for example because an installer replaced it.
+void chrome.alarms.create('engine', { periodInMinutes: 1 });
+chrome.alarms.onAlarm.addListener(() => { engine(); });
 chrome.runtime.onInstalled.addListener(({ reason }) => {
   engine();
   // Shows a new user that adding the folder worked, and where to go next.

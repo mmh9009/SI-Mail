@@ -1,5 +1,5 @@
 import {
-  Archive, Bot, CircleAlert, CircleCheck, Download, FileText, Flag, Folder as FolderIcon, FolderInput, Inbox, Mail, MailOpen, Menu as MenuIcon, Moon, PanelRightClose, Paperclip, Pencil, RefreshCw, Reply, Search, Send, Settings as Gear, ShieldAlert, Sparkles, Sun, Trash2, UserPlus, Zap,
+  Archive, Bot, CircleAlert, CircleCheck, Download, FileText, Flag, Folder as FolderIcon, FolderInput, Inbox, Mail, MailOpen, Menu as MenuIcon, Moon, PanelRightClose, Paperclip, Pencil, RefreshCw, Reply, Search, Send, Settings as Gear, ShieldAlert, ArrowUpDown, Sun, Trash2, UserPlus, Zap,
   type LucideIcon,
 } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
@@ -21,15 +21,17 @@ const ICONS: Record<FolderRole, LucideIcon> = { inbox: Inbox, sent: Send, drafts
 const PAGE = 40;
 type Filter = 'all' | 'unread' | 'flagged';
 interface Place { accountId: string; folderId: string }
+export interface View extends Place { openId?: string }
 
-export function App({ onPrefs }: { onPrefs: () => void }) {
+export function App({ onPrefs, resume }: { onPrefs: () => void; resume?: View }) {
   const [accounts, setAccounts] = useState<AccountConfig[] | null>(null);
   const [down, setDown] = useState('');
   const [folders, setFolders] = useState<Record<string, Folder[]>>({});
   const [folderErr, setFolderErr] = useState<Record<string, string>>({});
-  const [active, setActive] = useState(prefs.account);
+  const [active, setActive] = useState(resume?.accountId ?? prefs.account);
   /** Folder last opened in each account, so switching back returns to it */
-  const [lastFolder, setLastFolder] = useState<Record<string, string>>({});
+  const [lastFolder, setLastFolder] = useState<Record<string, string>>(resume ? { [resume.accountId]: resume.folderId } : {});
+  const reopenId = useRef(resume?.openId);
   /** Without a folder: wherever the user left that account. */
   const go = useCallback((accountId: string, folderId?: string) => {
     setSettings(null); setNav(false); setActive(accountId);
@@ -135,7 +137,7 @@ export function App({ onPrefs }: { onPrefs: () => void }) {
         </aside>
         {nav && <div className="scrim" onClick={() => setNav(false)} />}
         {place && account && list
-          ? <Mailbox key={`${place.accountId}/${place.folderId}`} place={place} account={account} folders={list} composing={!!compose} decide={decide}
+          ? <Mailbox key={`${place.accountId}/${place.folderId}`} place={place} account={account} folders={list} composing={!!compose} decide={decide} reopenId={reopenId}
             onCompose={openCompose} onToast={say} onFolders={() => void loadFolders(place.accountId)} onNav={() => setNav(true)} onAiSettings={() => setSettings('ai')} onFolder={(folderId) => go(place.accountId, folderId)} />
           : <div className="center grow list">{!(account && folderErr[account.id]) && <Spinner />}</div>}
       </>}
@@ -176,9 +178,9 @@ function EngineDown({ message, onRetry }: { message: string; onRetry: () => void
     <small dir="ltr">{HOST_NAME}: {message}</small></div>;
 }
 
-interface BoxProps { place: Place; account: AccountConfig; folders: Folder[]; composing: boolean; decide: DecideView | null; onCompose: (s: ComposeStart) => void; onToast: (s: string, e?: boolean) => void; onFolders: () => void; onNav: () => void; onAiSettings: () => void; onFolder: (id: string) => void }
+interface BoxProps { /** Message to open once, after an update reloaded the app */ reopenId: { current?: string }; place: Place; account: AccountConfig; folders: Folder[]; composing: boolean; decide: DecideView | null; onCompose: (s: ComposeStart) => void; onToast: (s: string, e?: boolean) => void; onFolders: () => void; onNav: () => void; onAiSettings: () => void; onFolder: (id: string) => void }
 
-function Mailbox({ place, account, folders, composing, decide, onCompose, onToast, onFolders, onNav, onAiSettings, onFolder }: BoxProps) {
+function Mailbox({ reopenId, place, account, folders, composing, decide, onCompose, onToast, onFolders, onNav, onAiSettings, onFolder }: BoxProps) {
   const { accountId, folderId } = place;
   const folder = folders.find((f) => f.id === folderId);
   const [items, setItems] = useState<MessageSummary[]>([]);
@@ -239,6 +241,12 @@ function Mailbox({ place, account, folders, composing, decide, onCompose, onToas
       if (!m.seen) void flag([m.id], { seen: true });
     } catch (e) { if (opening.current === m.id) { onToast(errorText(e), true); setOpenId(undefined); } }
   };
+  useEffect(() => {
+    const id = reopenId.current;
+    reopenId.current = undefined;
+    if (id) void open({ id, seen: true } as MessageSummary);
+  }, []);
+  useEffect(() => { void chrome.storage.local.set({ view: { accountId, folderId, openId } satisfies View }); }, [accountId, folderId, openId]);
   const take = async (ids: string[], job: () => Promise<unknown>, done: string) => {
     const at = items.findIndex((m) => m.id === openId);
     const rest = items.filter((m) => !ids.includes(m.id));
@@ -287,7 +295,7 @@ function Mailbox({ place, account, folders, composing, decide, onCompose, onToas
     <section className={`list ${openId ? 'has-open' : ''}`}>
       <header>
         <div className="row"><Btn icon={MenuIcon} variant="ghost" className="only-narrow" title={t('المجلدات', 'Folders')} onClick={onNav} /><h2 className="grow ellipsis" dir="auto">{folder && folderName(folder)}</h2>
-          {!outgoing && <Btn variant="ai" icon={Sparkles} busy={sorting} disabled={!items.length} title={t('ترتيب الرسائل المعروضة حسب الأهمية', 'Sort the listed messages by importance')} onClick={() => (triage.size ? setTriage(new Map()) : void prioritize())}>{triage.size ? t('إلغاء الترتيب', 'Clear sorting') : t('رتّب بالأهمية', 'Prioritize')}</Btn>}
+          {!outgoing && <Btn variant="ai" icon={ArrowUpDown} busy={sorting} disabled={!items.length} title={t('ترتيب الرسائل المعروضة حسب الأهمية', 'Sort the listed messages by importance')} onClick={() => (triage.size ? setTriage(new Map()) : void prioritize())}>{triage.size ? t('إلغاء الترتيب', 'Clear sorting') : t('رتّب بالأهمية', 'Prioritize')}</Btn>}
           <Btn icon={RefreshCw} variant="ghost" busy={loading} title={t('تحديث', 'Refresh')} onClick={() => { void load(); onFolders(); }} /></div>
         <label className="search"><Search size={16} /><input type="search" dir="auto" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('بحث في هذا المجلد', 'Search this folder')} /></label>
         {checked.size ? <div className="row bulk"><b>{checked.size}</b>
