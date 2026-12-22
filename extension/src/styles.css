@@ -336,3 +336,4 @@ button.stat:hover{transform:translateY(-2px)}
 .setup .btn{margin-top:16px}
 a.btn{text-decoration:none}
 .note code{overflow-wrap:anywhere;user-select:all}
+.update-bar ol{margin:6px 0 10px;padding-inline-start:20px;color:var(--mute);font-size:13px}.update-bar small{display:block}

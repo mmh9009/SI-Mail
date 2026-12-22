@@ -12,10 +12,19 @@ const pending = new Map<string, Pending>();
 const listeners = new Map<string, Set<(d: never) => void>>();
 let port: chrome.runtime.Port | null = null;
 
+let idle = false;
+/** Tells the service worker whether reloading the extension now would interrupt anyone. */
+export function setIdle(value: boolean): void {
+  if (idle === value) return;
+  idle = value;
+  if (port) port.postMessage({ idle }); else connect();
+}
+
 function connect(): chrome.runtime.Port {
   if (port) return port;
   const p = chrome.runtime.connect({ name: 'app' });
   port = p;
+  p.postMessage({ idle });
   p.onMessage.addListener((m: EngineMessage) => {
     if ('event' in m) { listeners.get(m.event)?.forEach((fn) => fn(m.data as never)); return; }
     const w = pending.get(m.id);

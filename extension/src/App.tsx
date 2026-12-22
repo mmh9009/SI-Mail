@@ -9,7 +9,7 @@ import { Home } from './components/Home.tsx';
 import { Palette, type Command } from './components/Palette.tsx';
 import { folderName, Reader, type AiReply } from './components/Reader.tsx';
 import { Settings, type SettingsTab } from './components/Settings.tsx';
-import { UpdateBanner, UpdateGate, useUpdate } from './components/Update.tsx';
+import { UpdateBanner, UpdateGate, UpdateNews, useIdleReport, useUpdate } from './components/Update.tsx';
 import { Avatar, Btn, Empty, Menu, Skeleton, Spinner } from './components/ui.tsx';
 import { remember } from './contacts.ts';
 import { decisionFor, priorityNames } from './decisions.ts';
@@ -35,6 +35,7 @@ export function App({ onPrefs }: { onPrefs: () => void }) {
   const [palette, setPalette] = useState(false);
   const [decide, setDecide] = useState<DecideView | null>(null);
   const update = useUpdate();
+  useIdleReport(!!compose || !!settings);
   useEffect(() => {
     const h = (e: KeyboardEvent) => { if (e.code === 'KeyK' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); setPalette((p) => !p); } };
     window.addEventListener('keydown', h);
@@ -86,6 +87,7 @@ export function App({ onPrefs }: { onPrefs: () => void }) {
   return (
     <div className="app">
       {update.status && <UpdateBanner s={update.status} composing={!!compose} />}
+      {!compose && !update.status?.available && <UpdateNews />}
       {settings ? <Settings key={settings} tab={settings} accounts={accounts} onAccounts={loadAccounts} onClose={() => setSettings(null)} onPrefs={onPrefs} onToast={say} onDecide={setDecide} onUpdateCheck={update.check} composing={!!compose} /> : <>
         <aside className={`sidebar ${nav ? 'open' : ''} ${prefs.rail && !nav ? 'rail' : ''}`}>
           <div className="brand"><img src="/logo.svg" width={34} height={34} alt="" /><b className="grow">SI-Mail</b>

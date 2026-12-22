@@ -1,122 +1,95 @@
-# SI-Mail – بريد ذكي
+<img src="extension/public/icons/icon128.png" alt="SI-Mail logo" width="64" height="64">
 
-إضافة Chrome تعمل كتطبيق بريد كامل مدعوم بالذكاء الاصطناعي. تتصل بسيرفر بريدك مباشرة (Exchange أو Gmail أو Hotmail/Outlook أو أي IMAP/SMTP)، وتستخدم مفتاحك الخاص من Claude أو OpenAI أو Gemini.
+# SI-Mail
 
-## التشغيل
+SI-Mail is a desktop email client with a Chromium extension, a local Node.js mail engine, and optional AI assistance. It connects directly to your mail server over IMAP and SMTP or Exchange Web Services (EWS).
 
-المتطلبات: Node.js 22.18 أو أحدث، وChrome أو Edge أو Brave.
+[Quick start](#quick-start) · [Supported accounts](#supported-accounts) · [Privacy and security](#privacy-and-security) · [Development](#development) · [العربية](#العربية)
+
+## Features
+
+- **Mail** — Manage multiple accounts, search and filter folders, handle attachments, save drafts, and get notifications for new mail.
+- **Writing and reading** — Use your own API key for Anthropic Claude, OpenAI, or Google Gemini to summarize, translate, extract tasks, prioritize the inbox, and draft replies. You review and send messages from the composer.
+- **Optional classification** — Use Jev via OpenRouter or OpenAI Decisions to label messages, surface potential phishing and deadlines, and suggest next steps.
+- **Interface** — Use SI-Mail in English or Arabic, with light and dark themes. Open the command palette with `Ctrl+K` or `⌘K`.
+
+## Quick start
+
+**Requirements** — Node.js 22.18 or later and Chrome, Edge, or Brave (Chromium 120 or later) on macOS, Windows, or Linux.
 
 ```sh
 git clone https://github.com/mmh9009/SI-Mail.git
 cd SI-Mail
-npm install
+npm ci
 npm run setup
 ```
 
-ثم مرة واحدة في المتصفح:
+1. Open your browser's extensions page (`chrome://extensions`, `edge://extensions`, or `brave://extensions`) and enable **Developer mode**.
+2. Select **Load unpacked** and choose the installed extension folder printed by `npm run setup`. That command builds the app and registers the local mail engine for your browser.
+3. Open SI-Mail from the toolbar and add a mail account. To enable AI features, choose a provider and enter your API key in SI-Mail's settings.
 
-1. افتح `chrome://extensions` وفعّل **Developer mode**.
-2. اضغط **Load unpacked** واختر مجلد الإضافة الذي يطبعه `npm run setup` في آخر سطر. على Mac: `~/Library/Application Support/SI-Mail/extension` (في نافذة الاختيار اضغط `⌘⇧G` والصق المسار).
-   اترك Developer mode مفتوحًا: Chrome يعطّل الإضافات المحلية إذا أُغلق.
-3. اضغط أيقونة الإضافة، وأضف حساب البريد، ثم مفتاح الذكاء الاصطناعي من الإعدادات.
+If setup reports that it found no supported browser, open your browser once and rerun `npm run setup`. After a code change, rerun setup and reload SI-Mail from the extensions page. To uninstall, remove the browser extension and run `npm run uninstall:host`.
 
-بعد أي تعديل في الكود: `npm run setup` ثم زر التحديث في صفحة الإضافات. لإزالة المحرّك: `npm run uninstall:host`.
+## Supported accounts
 
-## لماذا يوجد محرّك محلي؟
+| Account | Connection |
+| --- | --- |
+| IMAP and SMTP | Enter the server settings supplied by your mail provider. TLS and STARTTLS are supported. |
+| On-premises Microsoft Exchange | EWS with NTLM or Basic authentication over HTTPS. |
+| Gmail and Google Workspace | An app password where allowed, or Google OAuth after [setup](#google-and-microsoft-sign-in). |
+| Outlook.com, Hotmail, and Microsoft 365 | Microsoft OAuth after [setup](#google-and-microsoft-sign-in). The account must allow IMAP and SMTP access. |
+| Yahoo Mail and iCloud Mail | Use the provider's app password. |
 
-المتصفحات لا تسمح للإضافات بفتح اتصال IMAP أو SMTP. لذلك يشغّل المتصفح برنامجًا صغيرًا على جهازك (Native Messaging) يتولى الاتصال بالسيرفرات. لا يفتح أي منفذ على الشبكة، ولا يقبل الاتصال إلا من هذه الإضافة، ويتوقف مع إغلاق المتصفح.
+### Google and Microsoft sign-in
 
-## المميزات
+The public configuration ships with empty OAuth fields. Configure a provider in [si-mail.config.json](si-mail.config.json) in an unpublished checkout, then run `npm run setup` and reload the extension. The build embeds these settings in the engine bundle, so keep private configuration out of public commits and release packages.
 
-- **البريد:** المجلدات، البحث، الفلاتر، التحديد الجماعي، رد / رد على الكل / إعادة توجيه، مسودات، مرفقات، توقيع، نقل، أرشفة، بريد مزعج، طباعة، أكثر من حساب، إشعارات البريد الجديد.
-- **الذكاء الاصطناعي:** تلخيص، ترجمة، استخراج المهام، سؤال عن الرسالة، ترتيب الوارد حسب الأهمية، كتابة ردود ورسائل من ملاحظات بأي لهجة، وتقصير وتصحيح وترجمة ما تكتبه. لا يرسل الذكاء الاصطناعي أي رسالة بنفسه أبدًا.
-- **التصنيف الفوري:** موديلات القرارات (Jev عبر OpenRouter أو OpenAI Decisions) تحدد عند فتح الرسالة أهميتها وموضوعها وعلاماتك الخاصة والخطوة المناسبة، وتنبّه للاحتيال والمواعيد النهائية. اقتراحات فقط، ولا تنفّذ شيئًا.
-- **التحديث الآلي:** تنبيه أو تحديث إجباري من ملف JSON.
-- **الواجهة:** شاشة يومية بأهم الرسائل، لوحة أوامر سريعة، قائمة جانبية قابلة للطي، عربي وإنجليزي، فاتح وداكن.
-- **الاختصارات:** `Ctrl/⌘+K` الأوامر السريعة، `J`/`K` التالي/السابق، `R` رد، `A` رد على الكل، `F` إعادة توجيه، `C` رسالة جديدة، `/` بحث، `Delete` حذف، `Ctrl/⌘+Enter` إرسال.
+- **Google** — Create a **Desktop app** OAuth client and configure consent for the Gmail mail scope (`https://mail.google.com/`). Fill in `oauth.google.clientId` and `oauth.google.clientSecret`. Add test users if the OAuth app is in testing mode. [Google desktop OAuth setup](https://developers.google.com/identity/protocols/oauth2/native-app) · [Gmail mail scopes](https://developers.google.com/workspace/gmail/imap/xoauth2-protocol#oauth_20_scopes)
+- **Microsoft** — Register a **Mobile and desktop applications** client in Microsoft Entra, add `http://localhost` as the redirect URI, and fill in `oauth.microsoft.clientId`. To support both Microsoft 365 work accounts and personal Outlook accounts, select the registration audience that includes both. [Microsoft desktop app configuration](https://learn.microsoft.com/en-us/entra/identity-platform/scenario-desktop-app-configuration) · [Exchange IMAP and SMTP OAuth](https://learn.microsoft.com/en-us/exchange/client-developer/legacy-protocols/how-to-authenticate-an-imap-pop-smtp-application-by-using-oauth)
 
-## الأنواع المدعومة
+## Privacy and security
 
-| النوع | ملاحظات |
-|---|---|
-| Exchange 2013 / 2016 / 2019 / SE على سيرفر الشركة | عبر EWS، بدخول NTLM أو Basic |
-| أي سيرفر IMAP + SMTP | SSL/TLS أو STARTTLS |
-| Gmail / Google Workspace | «كلمة مرور للتطبيقات»، أو الدخول من صفحة Google بعد [الإعداد](#الدخول-بحساب-google-أو-microsoft) |
-| Hotmail / Outlook.com / Microsoft 365 | الدخول من صفحة Microsoft فقط، بعد [الإعداد](#الدخول-بحساب-google-أو-microsoft). فعّل IMAP من إعدادات Outlook.com أولًا |
-| Yahoo وiCloud | تحتاج «كلمة مرور للتطبيقات» |
+- **Mail connections.** The browser launches the local engine through Chromium Native Messaging. The engine connects directly to the configured mail servers. Google and Microsoft sign-in use OAuth with PKCE and a temporary loopback callback.
+- **Credentials.** The engine stores mail passwords, OAuth refresh tokens, and AI API keys in the operating system's credential store. Add accounts and API keys through SI-Mail's settings. Redact credentials from logs, screenshots, and issue reports.
+- **Message rendering.** Email HTML is sandboxed with scripts disabled. Remote images are blocked until you choose to load them.
+- **AI data sharing.** AI actions send relevant content to the selected provider. For example, summarization sends message text and inbox prioritization sends sender details, subject lines, and previews. When automatic classification is enabled, opening a message can send its content to the classification provider. Classification is off by default.
+- **Updates.** The local engine checks the published manifest and verifies each update package using the configured public signing key before installing it.
 
-بروتوكول MAPI نفسه غير مستخدم؛ EWS يصل إلى نفس صندوق البريد على نفس السيرفر.
+## Development
 
-## الدخول بحساب Google أو Microsoft
-
-كل شركة تطلب تسجيل التطبيق باسمك مرة واحدة. ضع الناتج في `si-mail.config.json` ثم شغّل `npm run setup`.
-
-**Microsoft (Hotmail / Outlook / 365):** من [Entra admin center](https://entra.microsoft.com) ثم App registrations ثم New registration:
-
-1. الحسابات المدعومة: *Accounts in any organizational directory and personal Microsoft accounts*.
-2. Redirect URI: النوع *Public client/native (mobile & desktop)* والقيمة `http://localhost`.
-3. انسخ *Application (client) ID* إلى `oauth.microsoft.clientId`. لا يوجد secret.
-
-حسابات الشركات على 365 قد تحتاج موافقة مدير النظام عندها.
-
-**Google:** من [Google Cloud Console](https://console.cloud.google.com) أنشئ مشروعًا، واضبط شاشة الموافقة، ثم أنشئ OAuth client من نوع *Desktop app*:
-
-1. أضف النطاق `https://mail.google.com/`.
-2. انسخ `clientId` و`clientSecret` إلى `oauth.google`.
-3. في وضع Testing يعمل الدخول للحسابات المضافة كـ test users فقط، وينتهي كل 7 أيام. النشر للعموم يتطلب مراجعة Google لهذا النطاق.
-
-## إصدار تحديث
-
-الإضافة تفحص ملف JSON واحدًا على أي رابط HTTPS عند الفتح وكل 6 ساعات.
-
-مرة واحدة:
-
-1. `npm run release:key` ينشئ مفتاح التوقيع في `~/.config/si-mail/release-key.pem`، خارج المستودع. **احتفظ بنسخة احتياطية منه ولا تشاركه ولا ترفعه**؛ بدونه لن تقبل النسخ المثبتة أي تحديث.
-2. `updateUrl` في `si-mail.config.json` يشير إلى [updates/update.json](updates/update.json) في هذا المستودع. من يعمل نسخة خاصة (fork) يغيّر الرابط وينشئ مفتاحه.
-
-لكل إصدار: ارفع `version` في `package.json`، ثم:
-
-```sh
-npm run release -- --notes-ar "ميزة أولى|إصلاح ثانٍ" --notes-en "First|Second"
-npm run release -- --mandatory --notes-ar "تحديث أمني"
-```
-
-ثم ارفع التغييرات (`git add -A`، `git commit`، `git push`). يصل الملف الجديد خلال دقائق لأن GitHub يخزّنه مؤقتًا. شكل `update.json`:
-
-```json
-{
-  "version": "0.3.0",
-  "mandatory": false,
-  "minVersion": "0.2.0",
-  "notes": { "ar": ["ميزة أولى"], "en": ["First"] },
-  "package": { "url": "si-mail-0.3.0.json.gz", "sha256": "…", "signature": "…" }
-}
-```
-
-- `mandatory: true` يوقف كل الإصدارات الأقدم حتى تُحدَّث، و`minVersion` يوقف الأقدم منه فقط. يمكن تعديلهما وتعديل `notes` من موقع GitHub مباشرة دون توقيع جديد.
-- إذا تعذّر الوصول للملف يستمر التطبيق في العمل، حتى لا ينقطع أحد عن بريده.
-- إذا تغيّر إصدار `@napi-rs/keyring` يلزم تثبيت كامل بدل التحديث الآلي.
-
-## الأمان والخصوصية
-
-- كلمات المرور ومفاتيح الـ API في خزنة النظام (Keychain / Credential Manager)، وليست في المتصفح ولا في ملف الإعدادات.
-- كلمة المرور المحفوظة لا تُرسل أبدًا إلى عنوان سيرفر مختلف عن الذي حُفظت له.
-- الرسائل تُعرض في إطار معزول بلا JavaScript، والصور الخارجية محجوبة حتى تسمح بها.
-- الدخول بحساب Google أو Microsoft يتم في صفحتهم الرسمية (OAuth مع PKCE)، ويُحفظ إذن الدخول في خزنة النظام.
-- التحديث لا يُثبَّت إلا إذا كان موقّعًا بمفتاحك الخاص.
-- نص الرسالة يُرسل لمزوّد الذكاء الاصطناعي عند الضغط على أحد أزراره. **الاستثناء الوحيد** هو التصنيف الفوري إذا شغّلته مع خيار «بمجرد فتحها»: يُرسل نص كل رسالة تفتحها. طلبات OpenRouter مقصورة على المسارات التي لا تحتفظ بالبيانات. **راجع سياسة شركتك قبل استخدامه مع رسائل فيها بيانات مرضى.**
-
-## للمطورين
-
-```
-shared/     العقد المشترك بين الواجهة والمحرّك (types.ts)
-engine/     المحرّك: providers/ (imap, ews, ntlm) و ai/ و framing و store
-extension/  الإضافة: React + Vite
-scripts/    بناء المحرّك وتثبيته
-```
+| Directory | Contents |
+| --- | --- |
+| [`extension/`](extension/) | Chromium extension built with React and Vite. |
+| [`engine/`](engine/) | Native Messaging host, mail providers, AI integrations, and secure storage. |
+| [`shared/`](shared/) | TypeScript contracts shared by the extension and the engine. |
+| [`scripts/`](scripts/) | Build, installation, and release scripts. |
 
 ```sh
 npm run typecheck
-npm test            # المحرّك أمام سيرفرات وهمية
-npm run build && npm run test:e2e   # الإضافة داخل Chromium حقيقي (أول مرة: npx playwright install chromium)
+npm test
+npm run build
+npx playwright install chromium
+npm run test:e2e
 ```
+
+The engine tests use local mock services. The end-to-end suite exercises the built extension in Playwright Chromium.
+
+### Publishing updates
+
+Installed copies read the [update manifest](updates/update.json) from this repository. For a fork, set `updateUrl` to the fork's HTTPS manifest, run `npm run release:key` once, and rebuild and reinstall with `npm run setup`. Keep the private signing key outside Git and back it up securely. The key written to `updatePublicKey` is the public verification key.
+
+For each release, bump the version in `package.json` and `package-lock.json`, then run the release script.
+
+```sh
+npm run release -- --notes-en "Release note" --notes-ar "ملاحظات الإصدار"
+```
+
+The script builds the app and writes the signed package and manifest to `updates/`. Review the release files before committing the version bump and the `updates/` changes. Pushing those changes to the branch used by `updateUrl` publishes the update. Use `--mandatory` to require the update for older versions or `--min <version>` to require it below a specific version. Changes to the native keyring dependency require a full reinstall.
+
+## العربية
+
+**SI-Mail** تطبيق بريد للمتصفحات المبنية على Chromium، يدعم العربية والإنجليزية ويتصل بخادم البريد مباشرةً عبر محرّك محلي. يمكنك استخدامه لإدارة أكثر من حساب، وقراءة الرسائل والبحث فيها، واستخدام التلخيص والترجمة وصياغة الردود عند إعداد مزوّد ذكاء اصطناعي.
+
+للبدء، ثبّت Node.js ‏22.18 أو أحدث واتبع [خطوات التشغيل](#quick-start). بعد تنفيذ `npm run setup`، فعّل **وضع المطوّر** في صفحة الإضافات واختر **Load unpacked**، ثم حدّد المجلد الذي طبعه أمر التثبيت. افتح SI-Mail وأضف حساب بريدك من الإعدادات.
+
+تُحفظ كلمات المرور ومفاتيح API في خزنة النظام. عند استخدام ميزات الذكاء الاصطناعي، يرسل التطبيق المحتوى اللازم إلى المزوّد الذي اخترته. راجع [الخصوصية والأمان](#privacy-and-security) قبل تفعيل التصنيف التلقائي.

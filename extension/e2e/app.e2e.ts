@@ -302,29 +302,55 @@ test('sign in with Google on the provider page; Hotmail explains what is missing
 });
 
 test('updates: a notice can wait, a required one blocks, installing brings the app back', async () => {
-  const files: Record<string, Buffer> = { 'engine/engine.mjs': await readFile('dist/engine/engine.mjs') };
+  const built: Record<string, Buffer> = { 'engine/engine.mjs': await readFile('dist/engine/engine.mjs') };
   for (const e of await readdir('dist/extension', { recursive: true, withFileTypes: true })) {
-    if (e.isFile()) { const p = join(e.parentPath, e.name); files[`extension/${p.slice('dist/extension/'.length)}`] = await readFile(p); }
+    if (e.isFile()) { const p = join(e.parentPath, e.name); built[`extension/${p.slice('dist/extension/'.length)}`] = await readFile(p); }
   }
-  files['extension/manifest.json'] = Buffer.from(JSON.stringify({ ...JSON.parse(files['extension/manifest.json']!.toString()), version: '9.9.9' }));
-  const r = makeRelease('9.9.9', files, signer.key);
-  updates.site.data = r.data;
-  updates.site.manifest = { version: '9.9.9', notes: { ar: ['دعم حسابات Google'] }, package: r.package };
+  const manifest = JSON.parse(built['extension/manifest.json']!.toString()) as { version: string };
+  const publish = async (version: string, mandatory: boolean) => {
+    const engine = built['engine/engine.mjs']!.toString().replace(`version: "${manifest.version}"`, `version: "${version}"`);
+    assert.ok(engine.includes(`version: "${version}"`));
+    const r = makeRelease(version, { ...built, 'engine/engine.mjs': engine, 'extension/manifest.json': JSON.stringify({ ...manifest, version }) }, signer.key);
+    updates.site.data = r.data;
+    updates.site.manifest = { version, mandatory, notes: { ar: ['دعم حسابات Google'] }, package: r.package };
+  };
+  await publish('9.9.9', false);
   await page.reload();
   await page.locator('.update-bar').getByText('دعم حسابات Google').waitFor();
   await shot('13-update-notice');
   await button('لاحقًا').click();
   assert.equal(await page.locator('.update-bar').count(), 0);
 
-  updates.site.manifest = { ...(updates.site.manifest as object), mandatory: true };
+  await publish('9.9.9', true);
+  await page.evaluate(() => chrome.storage.local.get('prefs').then(({ prefs }) => chrome.storage.local.set({ prefs: { ...(prefs as object), autoUpdate: false } })));
   await page.reload();
   await page.getByRole('heading', { name: 'تحديث مطلوب' }).waitFor();
   assert.equal(await page.locator('.sidebar').count(), 0);
   await shot('14-update-required');
   const back = ctx.waitForEvent('page', { timeout: 20_000 });
+  await page.evaluate(() => chrome.storage.local.get('prefs').then(({ prefs }) => chrome.storage.local.set({ prefs: { ...(prefs as object), autoUpdate: true } })));
   await button('حدّث الآن').click();
   page = await back;
   await page.waitForLoadState();
   assert.equal(await page.evaluate(() => chrome.runtime.getManifest().version), '9.9.9');
+  await page.locator('.update-bar').getByText('تم التحديث إلى 9.9.9').waitFor();
+  await shot('15-updated');
+
+  // From here on nobody presses anything: the next version arrives by itself, but not while a message is being written.
+  await publish('9.9.10', false);
+  await button('رسالة جديدة').click();
+  await page.evaluate(() => { Object.defineProperty(document, 'hidden', { get: () => true }); });
+  await page.clock.install();
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await new Promise((r) => setTimeout(r, 6500)); // the engine looks for updates 5 s after it starts
+  await page.clock.fastForward(61_000);
+  await new Promise((r) => setTimeout(r, 1000));
+  assert.equal(await page.evaluate(() => chrome.runtime.getManifest().version), '9.9.9');
+  const auto = ctx.waitForEvent('page', { timeout: 20_000 });
+  await button('إغلاق', '.composer').click();
+  await page.clock.fastForward(61_000);
+  page = await auto;
+  await page.waitForLoadState();
+  assert.equal(await page.evaluate(() => chrome.runtime.getManifest().version), '9.9.10');
   assert.deepEqual(problems, []);
 });

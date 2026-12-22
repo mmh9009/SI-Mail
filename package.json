@@ -1,7 +1,8 @@
 {
   "name": "si-mail",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "AI-powered email client: Chrome extension + local mail engine (IMAP/SMTP/Exchange)",
   "engines": {

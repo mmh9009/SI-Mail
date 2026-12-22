@@ -1,5 +1,5 @@
-export interface Prefs { lang: 'ar' | 'en'; theme: 'auto' | 'light' | 'dark'; remoteImages: boolean; notifications: boolean; rail: boolean }
-export const prefs: Prefs = { lang: 'ar', theme: 'auto', remoteImages: false, notifications: true, rail: false };
+export interface Prefs { lang: 'ar' | 'en'; theme: 'auto' | 'light' | 'dark'; remoteImages: boolean; notifications: boolean; rail: boolean; autoUpdate: boolean }
+export const prefs: Prefs = { lang: 'ar', theme: 'auto', remoteImages: false, notifications: true, rail: false, autoUpdate: true };
 
 export async function loadPrefs(): Promise<void> {
   const { prefs: saved } = await chrome.storage.local.get<{ prefs?: Partial<Prefs> }>('prefs');
