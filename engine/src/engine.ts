@@ -165,7 +165,9 @@ export class Engine {
 
   private async decideSecret(id: DecideProviderId): Promise<string | null> {
     const own = await this.vault.get(decideKey(id));
-    if (own || id !== 'openai') return own;
+    // A key saved for OpenRouter must never be sent to TypeSafe.
+    if (id === 'jev') return own?.startsWith('sk-or-') ? null : own;
+    if (own) return own;
     // The writing key works here too, unless it belongs to a custom gateway.
     return (await this.store.get()).ai.providers.openai.baseUrl ? null : this.vault.get(aiKey('openai'));
   }
@@ -265,7 +267,7 @@ export class Engine {
       await this.store.update((c) => { c.decide = { active: s.active, auto: s.auto, models: { jev: s.models.jev.trim(), openai: s.models.openai.trim() }, labels }; });
       return this.decideView();
     },
-    'decide.models': ({ provider }) => decisionModels(provider),
+    'decide.models': async ({ provider }) => decisionModels(provider, await this.decideSecret(provider), this.config.decideUrl),
     'decide.email': async ({ email }) => decide(await this.decideCall(), email, (await this.store.get()).decide.labels),
 
     'update.check': () => this.updater.check(),

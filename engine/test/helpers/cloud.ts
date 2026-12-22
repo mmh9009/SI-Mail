@@ -46,7 +46,8 @@ export async function startOAuth(email: string, token: string) {
 /** Answers both wire formats. `judge` returns the choice or probability for a question name. */
 export async function startDecide(judge: (name: string, email: string) => string | number) {
   const seen: { headers: http.IncomingHttpHeaders; body: any }[] = [];
-  const s = await serve((_url, raw, req) => {
+  const s = await serve((url, raw, req) => {
+    if (url.pathname === '/models') return { body: JSON.stringify({ models: [{ name: 'jev-latest' }] }) };
     const body = JSON.parse(raw);
     seen.push({ headers: req.headers, body });
     if (req.headers.authorization !== 'Bearer good-key') return { status: 401, body: JSON.stringify({ error: { message: 'bad key' } }) };

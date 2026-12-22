@@ -10,7 +10,7 @@ SI-Mail is a desktop email client with a Chromium extension, a local Node.js mai
 
 - **Mail** — Manage multiple accounts, search and filter folders, handle attachments, save drafts, and get notifications for new mail.
 - **Writing and reading** — Use your own API key for Anthropic Claude, OpenAI, or Google Gemini to summarize, translate, extract tasks, prioritize the inbox, and draft replies. You review and send messages from the composer.
-- **Optional classification** — Use Jev via OpenRouter or OpenAI Decisions to label messages, surface potential phishing and deadlines, and suggest next steps.
+- **Optional classification** — Use TypeSafe Jev or OpenAI Decisions to label messages, surface potential phishing and deadlines, and suggest next steps.
 - **Interface** — Use SI-Mail in English or Arabic, with light and dark themes. Open the command palette with `Ctrl+K` or `⌘K`.
 
 ## Install

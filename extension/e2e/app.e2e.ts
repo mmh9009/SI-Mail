@@ -265,7 +265,7 @@ test('decision model: classifies on open, suggests a step, labels the list', asy
   await page.locator('.msg').first().waitFor();
   await button('الإعدادات').click();
   await button('التصنيف الفوري').click();
-  await page.getByRole('radio', { name: 'Jev (OpenRouter)' }).click();
+  await page.getByRole('radio', { name: 'Jev (TypeSafe)' }).click();
   await page.getByLabel(/^مفتاح Jev/).fill('good-key');
   await button('إضافة علامة').click();
   await page.getByLabel('اسم العلامة').fill('مطالبات بوبا');

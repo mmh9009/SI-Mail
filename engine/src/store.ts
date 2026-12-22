@@ -24,7 +24,7 @@ const DEFAULTS: Config = {
       gemini: { fastModel: '', smartModel: '' },
     },
   },
-  decide: { active: 'off', auto: true, models: { jev: 'typesafe/jev-1.16', openai: 'gpt-6-luna' }, labels: [] },
+  decide: { active: 'off', auto: true, models: { jev: 'jev-latest', openai: 'gpt-6-luna' }, labels: [] },
 };
 
 /** Non-secret settings in a JSON file. Secrets live in the vault only. */
@@ -40,7 +40,10 @@ export class Store {
     try { text = await readFile(join(this.dir, 'config.json'), 'utf8'); } catch (e) {
       if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
     }
-    return text ? { ...structuredClone(DEFAULTS), ...JSON.parse(text) as Partial<Config> } : structuredClone(DEFAULTS);
+    const c: Config = { ...structuredClone(DEFAULTS), ...(text ? JSON.parse(text) as Partial<Config> : {}) };
+    // Model names saved while Jev went through OpenRouter ('typesafe/…') mean nothing to TypeSafe.
+    if (c.decide.models.jev.includes('/')) c.decide.models.jev = DEFAULTS.decide.models.jev;
+    return c;
   }
 
   update(fn: (c: Config) => void): Promise<void> {

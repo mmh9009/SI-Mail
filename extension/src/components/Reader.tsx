@@ -1,6 +1,6 @@
 import {
   Archive, Flag, FolderInput, Forward, Image, ListChecks, Languages, MailOpen, MessageCircleQuestion, Printer,
-  Reply, ReplyAll, ShieldAlert, Sparkles, Square, TextQuote, Trash2, X,
+  Reply, ReplyAll, ShieldAlert, PenLine, Square, TextQuote, Trash2, X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AiLang, AiTask, AttachmentInfo, DecideView, Folder, MessageFull, Tone } from '../../../shared/types.ts';
@@ -158,7 +158,7 @@ function AiCard({ m, tasks }: { m: MessageFull; /** Increases each time tasks ar
   return (
     <section className={`ai-card ${ai.busy ? 'busy' : ''}`}>
       <div className="row">
-        <span className="spark"><Sparkles size={18} /></span>
+        <span className="spark"><PenLine size={18} /></span>
         <Btn variant="ai" icon={TextQuote} onClick={() => void go(t('الملخص', 'Summary'), { kind: 'summarize', email: email(), lang })}>{t('لخّص', 'Summarize')}</Btn>
         <Btn variant="ai" icon={Languages} onClick={() => void go(t('الترجمة', 'Translation'), { kind: 'translate', email: email(), lang: 'auto' })}>{t('ترجم', 'Translate')}</Btn>
         <Btn variant="ai" icon={ListChecks} onClick={listTasks}>{t('المهام', 'Tasks')}</Btn>
@@ -185,11 +185,11 @@ function QuickReply({ onGo }: { onGo: (ai: AiReply) => void }) {
   const go = () => onGo({ notes: notes.trim(), tone, lang });
   return (
     <section className="ai-card quick">
-      <label htmlFor="quick-notes"><span className="spark"><Sparkles size={18} /></span> {t('عايز ترد بإيه؟ اكتب بأي لهجة والذكاء الاصطناعي يصيغها', 'What do you want to say? Write it roughly and AI will draft it')}</label>
+      <label htmlFor="quick-notes"><span className="spark"><PenLine size={18} /></span> {t('عايز ترد بإيه؟ اكتب بأي لهجة والذكاء الاصطناعي يصيغها', 'What do you want to say? Write it roughly and AI will draft it')}</label>
       <textarea id="quick-notes" dir="auto" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) go(); }}
         placeholder={t('مثال: قوله موافقين بس نأجل الاجتماع للأسبوع الجاي', 'e.g. agree, but move the meeting to next week')} />
       <div className="ideas">{ideas.map((x) => <button key={x} type="button" onClick={() => setNotes((n) => (n.trim() ? `${n.trim()}، ${x}` : x))}>{x}</button>)}</div>
-      <div className="row"><ToneLang tone={tone} lang={lang} onTone={setTone} onLang={setLang} /><span className="grow" /><Btn variant="ai-go" icon={Sparkles} onClick={go}>{t('جهّز الرد', 'Draft reply')}</Btn></div>
+      <div className="row"><ToneLang tone={tone} lang={lang} onTone={setTone} onLang={setLang} /><span className="grow" /><Btn variant="ai-go" icon={PenLine} onClick={go}>{t('جهّز الرد', 'Draft reply')}</Btn></div>
     </section>
   );
 }

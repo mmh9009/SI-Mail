@@ -98,7 +98,7 @@ kbd{padding:0 6px;border:1px solid var(--line);border-radius:4px;background:var(
 .accounts button:active{opacity:.9}
 .accounts [aria-pressed=true]{opacity:1;box-shadow:0 0 0 2px var(--side),0 0 0 3px var(--brass)}
 .accounts button:focus-visible{outline-offset:5px}
-.accounts b{position:absolute;top:-6px;inset-inline-end:-6px;min-width:18px;padding:0 5px;border-radius:99px;background:var(--brass);color:var(--on-brass);font:600 11px/18px 'IBM Plex Sans Arabic',system-ui,sans-serif;box-shadow:0 0 0 2px var(--side)}
+.accounts b{position:absolute;top:-6px;inset-inline-end:-6px;min-width:18px;padding:0 5px;border-radius:99px;background:#c0372d;color:#fff;font:600 11px/18px 'IBM Plex Sans Arabic',system-ui,sans-serif;box-shadow:0 0 0 2px var(--side)}
 .accounts .bad{background:#9f2f27;color:#fff}
 .tone-0{background:#3f5f57}.tone-1{background:#4a5478}.tone-2{background:#75485a}.tone-3{background:#765d38}.tone-4{background:#3e5d75}.tone-5{background:#586343}
 .foot{display:flex;gap:4px;padding-top:8px;border-top:1px solid var(--side-line)}

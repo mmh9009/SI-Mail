@@ -9,7 +9,7 @@ export interface DecideConnection { provider: DecideProviderId; key: string; mod
 type Question = { ask: string; options?: Record<string, string> };
 type Answers = Record<string, { value: string; p: number } | undefined>;
 
-const OPENROUTER = 'https://openrouter.ai/api/v1';
+const TYPESAFE = 'https://api.typesafe.ai/v1';
 /** The newest message is at the top of a thread, so a cut loses only old quotes. */
 const MAX_TEXT = 20_000;
 const YES = 0.6;
@@ -76,21 +76,19 @@ async function viaOpenAi(c: DecideConnection, email: string, qs: Record<string, 
   return out;
 }
 
-type OpenRouterAnswer = { type: string; noul?: number; choice?: string; confidence?: number; probabilities?: Record<string, number> };
+type JevAnswer = { type: string; noul?: number; choice?: string; confidence?: number; probabilities?: Record<string, number> };
 
-async function viaOpenRouter(c: DecideConnection, email: string, qs: Record<string, Question>, signal: AbortSignal): Promise<Answers> {
-  const res = await fetch(`${checkedUrl(c.baseUrl) ?? OPENROUTER}/decisions`, {
+async function viaTypeSafe(c: DecideConnection, email: string, qs: Record<string, Question>, signal: AbortSignal): Promise<Answers> {
+  const res = await fetch(`${checkedUrl(c.baseUrl) ?? TYPESAFE}/systemone`, {
     method: 'POST', signal, redirect: 'error', headers: { 'content-type': 'application/json', authorization: `Bearer ${c.key}` },
     body: JSON.stringify({
       model: c.model, state: { rule: RULE, email },
-      // Mail may hold patient data: only endpoints that keep nothing are acceptable.
-      provider: { zdr: true, data_collection: 'deny' },
       questions: Object.fromEntries(Object.entries(qs).map(([name, q]) => [name, q.options
         ? { type: 'choice', instructions: q.ask, criteria: q.options } : { type: 'noul', instructions: q.ask }])),
     }),
   });
-  const body = await res.json().catch(() => null) as { answers?: Record<string, OpenRouterAnswer>; error?: { message?: string } } | null;
-  if (!res.ok || !body?.answers) throw new MailError(res.status === 401 || res.status === 403 ? 'ai_key' : 'ai', body?.error?.message ?? `OpenRouter error ${res.status}`);
+  const body = await res.json().catch(() => null) as { answers?: Record<string, JevAnswer>; detail?: unknown } | null;
+  if (!res.ok || !body?.answers) throw new MailError(res.status === 401 || res.status === 403 ? 'ai_key' : 'ai', typeof body?.detail === 'string' ? body.detail : `TypeSafe error ${res.status}`);
   const out: Answers = {};
   for (const [name, a] of Object.entries(body.answers)) {
     if (typeof a.noul === 'number') out[name] = { value: 'yes', p: a.noul };
@@ -102,7 +100,7 @@ async function viaOpenRouter(c: DecideConnection, email: string, qs: Record<stri
 async function ask(c: DecideConnection, email: string, qs: Record<string, Question>): Promise<Answers> {
   const signal = AbortSignal.timeout(30_000);
   const text = email.length > MAX_TEXT ? `${email.slice(0, MAX_TEXT)}\n[cut]` : email;
-  try { return await (c.provider === 'openai' ? viaOpenAi : viaOpenRouter)(c, text, qs, signal); } catch (e) {
+  try { return await (c.provider === 'openai' ? viaOpenAi : viaTypeSafe)(c, text, qs, signal); } catch (e) {
     if (signal.aborted) throw new MailError('network', 'The decision model took too long');
     throw toAiError(e);
   }
@@ -128,12 +126,13 @@ export async function decidePriority(c: DecideConnection, email: string): Promis
   return pick((await ask(c, email, { priority: BASE.priority! })).priority, PRIORITY);
 }
 
-/** Public list, needs no key. OpenAI documents a single supported model. */
-export async function decisionModels(provider: DecideProviderId): Promise<string[]> {
+/** TypeSafe lists its models only for a key holder. OpenAI documents a single supported model. */
+export async function decisionModels(provider: DecideProviderId, key: string | null, baseUrl?: string): Promise<string[]> {
   if (provider === 'openai') return ['gpt-6-luna'];
+  if (!key) return ['jev-latest'];
   try {
-    const res = await fetch(`${OPENROUTER}/models?output_modalities=decisions`, { signal: AbortSignal.timeout(15_000) });
-    const { data } = await res.json() as { data: { id: string }[] };
-    return data.map((m) => m.id).sort((x, y) => Number(/jev/.test(y)) - Number(/jev/.test(x)) || x.localeCompare(y));
+    const res = await fetch(`${checkedUrl(baseUrl) ?? TYPESAFE}/models`, { redirect: 'error', headers: { authorization: `Bearer ${key}` }, signal: AbortSignal.timeout(15_000) });
+    const { models } = await res.json() as { models: { name: string }[] };
+    return models.map((m) => m.name);
   } catch { throw new MailError('network', 'Could not load the model list'); }
 }

@@ -131,7 +131,7 @@ export type TriagePriority = 'urgent' | 'action' | 'info' | 'low';
 export interface TriageResult { id: string; priority: TriagePriority; reason: string }
 
 // ---------- Decision models ----------
-/** 'jev' = TypeSafe Jev (and other decision models) through OpenRouter */
+/** 'jev' = TypeSafe Jev, called directly */
 export type DecideProviderId = 'jev' | 'openai';
 export type Topic = 'finance' | 'claims' | 'patients' | 'meeting' | 'hr' | 'it' | 'legal' | 'sales' | 'marketing' | 'notice' | 'other';
 export type NextStep = 'reply' | 'approve' | 'task' | 'schedule' | 'read' | 'archive' | 'junk';

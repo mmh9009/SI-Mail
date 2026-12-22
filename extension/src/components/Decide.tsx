@@ -65,7 +65,7 @@ export function DecisionCard({ accountId, m, auto, onDecision, onReply, onTasks,
 }
 
 const PROVIDERS: { id: DecideProviderId; name: string; keyHint: string; where: string }[] = [
-  { id: 'jev', name: 'Jev (OpenRouter)', keyHint: 'sk-or-…', where: 'openrouter.ai/keys' },
+  { id: 'jev', name: 'Jev (TypeSafe)', keyHint: 'API key', where: 'console.typesafe.ai/keys' },
   { id: 'openai', name: 'OpenAI Decisions', keyHint: 'sk-…', where: 'platform.openai.com/api-keys' },
 ];
 const SAMPLE = 'From: Sara <sara@example.com>\nSubject: Invoice 1042\n\nPlease approve invoice 1042 by Thursday.';
@@ -90,6 +90,8 @@ export function DecideSettingsForm({ onToast, onSaved }: { onToast: (s: string, 
     try {
       const v = await rpc('decide.save', { settings, keys: k });
       setS(v); setKeys({}); onSaved(v);
+      // A new key can list more models than we could without it.
+      if (v.active !== 'off') rpc('decide.models', { provider: v.active }).then((l) => setModels((m) => ({ ...m, [v.active as DecideProviderId]: l })), () => {});
       // One tiny made-up message proves that key and model really work.
       if (v.active !== 'off' && v.hasKey[v.active]) { await rpc('decide.email', { email: SAMPLE }); onToast(t('حُفظت الإعدادات والموديل يعمل', 'Saved, and the model works')); } else onToast(t('حُفظت الإعدادات', 'Saved'));
     } catch (e) { setError(errorText(e)); }
@@ -113,7 +115,7 @@ export function DecideSettingsForm({ onToast, onSaved }: { onToast: (s: string, 
       </div>
       <label className="check"><input type="checkbox" checked={s.auto} onChange={(e) => setS({ ...s, auto: e.target.checked })} /> {t('صنّف كل رسالة بمجرد فتحها', 'Classify every message as soon as it opens')}</label>
       <div className="note warn">{s.auto ? t('مع هذا الخيار يُرسل نص كل رسالة تفتحها إلى مزوّد الموديل تلقائيًا. راجع سياسة شركتك للرسائل التي فيها بيانات مرضى.', 'With this on, the text of every message you open is sent to the model provider automatically. Check your company policy for messages with patient data.')
-        : t('يُرسل نص الرسالة إلى مزوّد الموديل فقط عند الضغط على «صنّف».', 'Message text is sent to the model provider only when you press “Classify”.')} {meta.id === 'jev' && t('الاتصال عبر OpenRouter مقصور على المسارات التي لا تحتفظ بالبيانات.', 'OpenRouter requests are limited to routes that retain no data.')}</div>
+        : t('يُرسل نص الرسالة إلى مزوّد الموديل فقط عند الضغط على «صنّف».', 'Message text is sent to the model provider only when you press “Classify”.')} {meta.id === 'jev' && t('عدم احتفاظ TypeSafe بالبيانات متاح لعملاء المؤسسات فقط، ويُطلب منها مباشرة.', 'TypeSafe offers zero data retention to enterprise customers only, on request.')}</div>
       <h3>{t('علاماتك الخاصة', 'Your own labels')}</h3>
       <p className="muted">{t('اكتب اسم العلامة ومتى تنطبق، والموديل يضعها على الرسائل المناسبة داخل التطبيق.', 'Name a label and say when it applies; the model puts it on matching messages inside the app.')}</p>
       {s.labels.map((l, i) => <div className="row label-row" key={i}>

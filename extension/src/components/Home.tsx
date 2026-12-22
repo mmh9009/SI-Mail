@@ -1,4 +1,4 @@
-import { ChevronLeft, FileText, Inbox, Mail, Sparkles } from 'lucide-react';
+import { ChevronLeft, FileText, Inbox, Mail, ArrowUpDown } from 'lucide-react';
 import type { Folder, MessageSummary, TriageResult } from '../../../shared/types.ts';
 import { prefs, shortDate, t } from '../i18n.ts';
 import { label } from '../mail.ts';
@@ -28,7 +28,7 @@ export function Home({ name, folders, items, triage, sorting, canSort, onPriorit
         <p>{new Date().toLocaleDateString(prefs.lang === 'ar' ? 'ar-EG-u-ca-gregory-nu-latn' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}
           {' · '}{triage.size ? (hot.length ? t(`${urgent} عاجل و${hot.length - urgent} في انتظار ردك`, `${urgent} urgent, ${hot.length - urgent} waiting for you`) : t('لا شيء عاجل الآن', 'Nothing urgent right now'))
             : inbox?.unread ? t(`عندك ${inbox.unread} غير مقروء`, `${inbox.unread} unread`) : t('الوارد كله مقروء', 'Your inbox is all read')}</p>
-        {canSort && !triage.size && <Btn icon={Sparkles} busy={sorting} disabled={!items.length} onClick={onPrioritize}>{t('ابدأ يومك بالأهم', 'Start with what matters')}</Btn>}
+        {canSort && !triage.size && <Btn icon={ArrowUpDown} busy={sorting} disabled={!items.length} onClick={onPrioritize}>{t('ابدأ يومك بالأهم', 'Start with what matters')}</Btn>}
       </section>
       <section className="stats">
         {inbox && <button className="stat" onClick={onUnread}><Mail /><b>{inbox.unread}</b><span>{t('غير مقروء', 'Unread')}</span></button>}
