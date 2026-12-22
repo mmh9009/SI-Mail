@@ -22,6 +22,7 @@ const DEFAULTS: Config = {
       // Chosen by the user from the provider's live model list.
       openai: { fastModel: '', smartModel: '' },
       gemini: { fastModel: '', smartModel: '' },
+      deepseek: { fastModel: 'deepseek-flash', smartModel: 'deepseek-v4-pro' },
     },
   },
   decide: { active: 'off', auto: true, models: { jev: 'jev-latest', openai: 'gpt-6-luna' }, labels: [] },
@@ -41,6 +42,8 @@ export class Store {
       if ((e as NodeJS.ErrnoException).code !== 'ENOENT') throw e;
     }
     const c: Config = { ...structuredClone(DEFAULTS), ...(text ? JSON.parse(text) as Partial<Config> : {}) };
+    // A file saved before a provider was added has no entry for it.
+    c.ai.providers = { ...structuredClone(DEFAULTS.ai.providers), ...c.ai.providers };
     // Model names saved while Jev went through OpenRouter ('typesafe/…') mean nothing to TypeSafe.
     if (c.decide.models.jev.includes('/')) c.decide.models.jev = DEFAULTS.decide.models.jev;
     return c;

@@ -29,7 +29,7 @@ after(async () => { await engine.stop(); ai.server.close(); imap.imap.close(); s
 
 const settings = (active: AiProviderId): AiSettings => {
   const c = { baseUrl: ai.url, fastModel: 'claude-haiku-5-5', smartModel: 'claude-sonnet-5-6' };
-  return { active, providers: { anthropic: c, openai: c, gemini: c } };
+  return { active, providers: { anthropic: c, openai: c, gemini: c, deepseek: c } };
 };
 
 test('accounts: test, save, use; password never reaches the config file', async () => {
@@ -53,7 +53,7 @@ test('accounts: test, save, use; password never reaches the config file', async 
   assert.equal(await vault.get(`account:${saved.id}`), null);
 });
 
-for (const id of ['anthropic', 'openai', 'gemini'] as const) {
+for (const id of ['anthropic', 'openai', 'gemini', 'deepseek'] as const) {
   test(`ai: ${id} streams, lists models and reports bad keys`, async () => {
     const view = await engine.handle('ai.save', { settings: settings(id), keys: { [id]: 'good-key' } });
     assert.equal(view.hasKey[id], true);

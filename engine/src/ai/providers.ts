@@ -21,7 +21,9 @@ export function checkedUrl(baseUrl?: string): string | undefined {
 }
 
 const anthropic = (c: AiConnection) => new Anthropic({ apiKey: c.key, authToken: null, baseURL: checkedUrl(c.baseUrl) ?? 'https://api.anthropic.com' });
-const openai = (c: AiConnection) => new OpenAI({ apiKey: c.key, baseURL: checkedUrl(c.baseUrl) ?? 'https://api.openai.com/v1' });
+/** DeepSeek speaks OpenAI's chat API, so both share the client and the runner. */
+const OPENAI_URLS = { openai: 'https://api.openai.com/v1', deepseek: 'https://api.deepseek.com' };
+const openai = (c: AiConnection) => new OpenAI({ apiKey: c.key, baseURL: checkedUrl(c.baseUrl) ?? OPENAI_URLS[c.provider as keyof typeof OPENAI_URLS] });
 
 async function gemini(c: AiConnection, path: string, init: RequestInit = {}): Promise<Response> {
   const res = await fetch(`${checkedUrl(c.baseUrl) ?? GEMINI_URL}/${path}`, {
@@ -68,8 +70,11 @@ async function runAnthropic(c: AiCall): Promise<string> {
 }
 
 async function runOpenAi(c: AiCall): Promise<string> {
+  // DeepSeek thinks at high effort unless told otherwise. A gateway may not accept these fields.
+  const effort = c.provider === 'deepseek' && !c.baseUrl
+    ? (c.prompt.tier === 'fast' ? { thinking: { type: 'disabled' } } : { reasoning_effort: 'low' as const }) : {};
   const stream = await openai(c).chat.completions.create({
-    model: c.model, stream: true,
+    ...effort, model: c.model, stream: true,
     messages: [{ role: 'system', content: c.prompt.system }, { role: 'user', content: c.prompt.user }],
   }, { signal: c.signal });
   let text = '', refused = false, cut = false;
@@ -78,6 +83,9 @@ async function runOpenAi(c: AiCall): Promise<string> {
     if (choice?.delta?.content) { text += choice.delta.content; c.onDelta(choice.delta.content); }
     if (choice?.delta?.refusal || choice?.finish_reason === 'content_filter') refused = true;
     if (choice?.finish_reason === 'length') cut = true;
+    // DeepSeek's own reasons for stopping half way.
+    const reason: string | null | undefined = choice?.finish_reason;
+    if (reason === 'insufficient_system_resource' || reason === 'aborted') throw new MailError('ai', 'The service stopped before the answer was complete. Try again.');
   }
   if (refused) throw new MailError('ai', REFUSED);
   return cut ? text + TRUNCATED : text;
@@ -118,7 +126,7 @@ export function toAiError(e: unknown, signal?: AbortSignal): MailError {
   return new MailError('ai', (e as Error)?.message ?? String(e), { cause: e });
 }
 
-const RUNNERS = { anthropic: runAnthropic, openai: runOpenAi, gemini: runGemini };
+const RUNNERS = { anthropic: runAnthropic, openai: runOpenAi, gemini: runGemini, deepseek: runOpenAi };
 
 export async function runAi(c: AiCall): Promise<string> {
   try {

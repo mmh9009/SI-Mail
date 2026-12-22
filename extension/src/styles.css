@@ -320,7 +320,7 @@ button.stat:hover{border-color:var(--accent);transform:translateY(-2px)}
 .setup pre{padding:14px 24px;border-radius:6px;background:var(--soft);border:1px solid var(--line);text-align:left}
 
 /* Frame: a second, fine line just outside the sheet */
-@media(min-width:1081px){.list,.view,.pane{box-shadow:0 0 0 4px var(--side-hover)}}
+@media(min-width:1081px){.list,.view,.pane{box-shadow:0 0 0 4px var(--side-hover)}[dir=rtl] .list,[dir=ltr] .view{clip-path:inset(-4px -4px -4px 0)}[dir=rtl] .view,[dir=ltr] .list{clip-path:inset(-4px 0 -4px -4px)}}
 
 /* Life: small movements that answer what you do */
 .sidebar .brand img{transition:transform .25s cubic-bezier(.3,1.8,.5,1)}

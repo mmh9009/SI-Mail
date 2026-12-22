@@ -105,7 +105,7 @@ export interface OutgoingMessage {
 export interface MessageRef { folderId: string; id: string }
 
 // ---------- AI ----------
-export type AiProviderId = 'anthropic' | 'openai' | 'gemini';
+export type AiProviderId = 'anthropic' | 'openai' | 'gemini' | 'deepseek';
 export interface AiProviderConfig {
   baseUrl?: string;
   /** Cheap/quick model: summaries, translation, triage */

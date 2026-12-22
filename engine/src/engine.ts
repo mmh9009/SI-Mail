@@ -19,7 +19,7 @@ import { extensionVersion, Updater } from './update.ts';
 const FIRST_UPDATE_CHECK_MS = 5_000;
 const UPDATE_CHECK_MS = 3_600_000;
 const FILES_CHECK_MS = 15_000;
-const AI_IDS: AiProviderId[] = ['anthropic', 'openai', 'gemini'];
+const AI_IDS: AiProviderId[] = ['anthropic', 'openai', 'gemini', 'deepseek'];
 const pwKey = (id: string) => `account:${id}`;
 const aiKey = (id: AiProviderId) => `ai:${id}`;
 const DECIDE_IDS: DecideProviderId[] = ['jev', 'openai'];
@@ -302,7 +302,7 @@ export class Engine {
         else if (key) await this.vault.set(aiKey(id), key.trim());
       }
       await this.store.update((c) => {
-        c.ai = { active: settings.active, providers: { anthropic: settings.providers.anthropic, openai: settings.providers.openai, gemini: settings.providers.gemini } };
+        c.ai = { active: settings.active, providers: { anthropic: settings.providers.anthropic, openai: settings.providers.openai, gemini: settings.providers.gemini, deepseek: settings.providers.deepseek } };
       });
       return this.aiView();
     },

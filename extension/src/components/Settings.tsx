@@ -155,7 +155,7 @@ function Server({ label, value, onChange, ports }: { label: string; value: Serve
 
 // ---------- AI ----------
 const AI: { id: AiProviderId; name: string; keyHint: string }[] = [
-  { id: 'anthropic', name: 'Claude (Anthropic)', keyHint: 'sk-ant-…' }, { id: 'openai', name: 'OpenAI', keyHint: 'sk-…' }, { id: 'gemini', name: 'Gemini (Google)', keyHint: 'AIza…' },
+  { id: 'anthropic', name: 'Claude (Anthropic)', keyHint: 'sk-ant-…' }, { id: 'openai', name: 'OpenAI', keyHint: 'sk-…' }, { id: 'gemini', name: 'Gemini (Google)', keyHint: 'AIza…' }, { id: 'deepseek', name: 'DeepSeek', keyHint: 'sk-…' },
 ];
 function Ai({ onToast }: Props) {
   const [s, setS] = useState<AiSettingsView | null>(null);
