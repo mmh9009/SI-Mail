@@ -1,22 +1,20 @@
 {
-  "version": "0.2.1",
+  "version": "0.3.0",
   "mandatory": false,
   "released": "2026-12-22",
   "notes": {
     "ar": [
-      "دعم Gmail وHotmail وOutlook",
-      "التصنيف الفوري بموديلات القرارات",
-      "التحديث الآلي من داخل التطبيق"
+      "التحديث أصبح تلقائيًا بالكامل، دون أي خطوات منك",
+      "رسالة قصيرة بعد كل تحديث تخبرك بالجديد"
     ],
     "en": [
-      "Gmail, Hotmail and Outlook support",
-      "Instant classification with decision models",
-      "Updates from inside the app"
+      "Updates now install by themselves",
+      "A short note after each update tells you what changed"
     ]
   },
   "package": {
-    "url": "si-mail-0.2.1.json.gz",
-    "sha256": "e785e7f6d41adf76cfa327c6bc7980086e7b21e728619c68b090c700fcfc163f",
-    "signature": "K7r9Q8Et9RgnQ2ubbrx1HiPDjmADbHAeBMWarQWbBN+JtdRJLB1hOS15ge9a5eBgH0WH8Hh7AsQevpkBkihOAQ=="
+    "url": "si-mail-0.3.0.json.gz",
+    "sha256": "5ddeb6c9bbb36b363ab261790ef0370832d15ccdd4d32ab0d344612b51806889",
+    "signature": "bWIT3AavWVNCetjTCsmjFBVbZOI5ammU8wFyr6K1kfB3AMCxlVEmyp5eb1fFlTXCrfj3SOCPA8jupS+cidKIDA=="
   }
 }

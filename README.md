@@ -53,7 +53,7 @@ The public configuration ships with empty OAuth fields. Configure a provider in 
 - **Credentials.** The engine stores mail passwords, OAuth refresh tokens, and AI API keys in the operating system's credential store. Add accounts and API keys through SI-Mail's settings. Redact credentials from logs, screenshots, and issue reports.
 - **Message rendering.** Email HTML is sandboxed with scripts disabled. Remote images are blocked until you choose to load them.
 - **AI data sharing.** AI actions send relevant content to the selected provider. For example, summarization sends message text and inbox prioritization sends sender details, subject lines, and previews. When automatic classification is enabled, opening a message can send its content to the classification provider. Classification is off by default.
-- **Updates.** The local engine checks the published manifest and verifies each update package using the configured public signing key before installing it.
+- **Updates.** The local engine checks the published manifest and verifies each update package using the configured public signing key before installing it. By default, updates install by themselves while SI-Mail is closed or has been in a background tab for a minute with no draft or settings open. You can turn this off in **Settings → General**.
 
 ## Development
 
@@ -86,10 +86,14 @@ npm run release -- --notes-en "Release note" --notes-ar "ملاحظات الإص
 
 The script builds the app and writes the signed package and manifest to `updates/`. Review the release files before committing the version bump and the `updates/` changes. Pushing those changes to the branch used by `updateUrl` publishes the update. Use `--mandatory` to require the update for older versions or `--min <version>` to require it below a specific version. Changes to the native keyring dependency require a full reinstall.
 
+## License
+
+[MIT](LICENSE)
+
 ## العربية
 
 **SI-Mail** تطبيق بريد للمتصفحات المبنية على Chromium، يدعم العربية والإنجليزية ويتصل بخادم البريد مباشرةً عبر محرّك محلي. يمكنك استخدامه لإدارة أكثر من حساب، وقراءة الرسائل والبحث فيها، واستخدام التلخيص والترجمة وصياغة الردود عند إعداد مزوّد ذكاء اصطناعي.
 
-للبدء، ثبّت Node.js ‏22.18 أو أحدث واتبع [خطوات التشغيل](#quick-start). بعد تنفيذ `npm run setup`، فعّل **وضع المطوّر** في صفحة الإضافات واختر **Load unpacked**، ثم حدّد المجلد الذي طبعه أمر التثبيت. افتح SI-Mail وأضف حساب بريدك من الإعدادات.
+للبدء، ثبّت Node.js ‏22.18 أو أحدث واتبع [خطوات التشغيل](#quick-start). بعد تنفيذ `npm run setup`، فعّل **وضع المطوّر** في صفحة الإضافات واختر **Load unpacked**، ثم حدّد المجلد الذي طبعه أمر التثبيت. افتح SI-Mail وأضف حساب بريدك من الإعدادات. بعد ذلك تُثبَّت التحديثات تلقائيًا دون خطوات منك.
 
 تُحفظ كلمات المرور ومفاتيح API في خزنة النظام. عند استخدام ميزات الذكاء الاصطناعي، يرسل التطبيق المحتوى اللازم إلى المزوّد الذي اخترته. راجع [الخصوصية والأمان](#privacy-and-security) قبل تفعيل التصنيف التلقائي.
