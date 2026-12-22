@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SI-Mail</title>
 <style>
-:root{color-scheme:light dark;--bg:#f7f6f3;--panel:#fff;--soft:#f3f1ec;--line:#e5e1d9;--ink:#1c1e22;--mute:#66645f;--accent:#7a5c28;--on:#fff;--tint:#f2ecdf;--coral:#c3a46b}
-@media(prefers-color-scheme:dark){:root{--bg:#121315;--panel:#18191c;--soft:#202125;--line:#2b2c31;--ink:#e9e7e2;--mute:#9e9b94;--accent:#cbae77;--on:#17140e;--tint:#2b261c}}
+:root{color-scheme:light dark;--bg:#f3f7f6;--panel:#fff;--soft:#eef4f3;--line:#e0e9e7;--ink:#10262a;--mute:#54686c;--accent:#0a7870;--on:#fff;--tint:#def1ee;--coral:#ff765a}
+@media(prefers-color-scheme:dark){:root{--bg:#0a1a1d;--panel:#0f2326;--soft:#163034;--line:#21393e;--ink:#e6f0ef;--mute:#98afb0;--accent:#52cbbd;--on:#042521;--tint:#133d3b}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 system-ui,-apple-system,"Segoe UI",sans-serif}
 main{max-width:720px;margin:auto;padding:28px 18px 60px}
@@ -15,10 +15,10 @@ header svg{width:52px;height:52px;flex:none}
 h1{font-size:24px;line-height:1.35;margin:0;flex:1}
 h2{font-size:18px;margin:0 0 4px}
 p{margin:0 0 12px;color:var(--mute)}
-button{font:inherit;font-weight:600;cursor:pointer;border:1px solid var(--line);border-radius:6px;padding:7px 16px;background:var(--panel);color:var(--ink)}
+button{font:inherit;font-weight:600;cursor:pointer;border:1px solid var(--line);border-radius:10px;padding:7px 16px;background:var(--panel);color:var(--ink)}
 button.main{background:var(--accent);border-color:var(--accent);color:var(--on)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-section{display:grid;grid-template-columns:38px 1fr;gap:14px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:20px;margin-bottom:14px}
+section{display:grid;grid-template-columns:38px 1fr;gap:14px;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px;margin-bottom:14px}
 section>b{display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:var(--tint);color:var(--accent);font-size:18px}
 section>div{min-width:0}
 .copy{display:flex;gap:8px;align-items:stretch}
@@ -45,7 +45,7 @@ details{padding:4px 6px}summary{cursor:pointer;font-weight:600;color:var(--accen
 <body>
 <main>
 <header>
-<svg viewBox="0 0 128 128" aria-hidden="true"><rect width="128" height="128" rx="26" fill="#17191d"/><path d="M28 40h72v48H28ZM30 43 64 69 98 43" fill="none" stroke="#c3a46b" stroke-width="7"/></svg>
+<svg viewBox="0 0 128 128" aria-hidden="true"><rect width="128" height="128" rx="30" fill="#0a7870"/><rect x="22" y="40" width="82" height="58" rx="11" fill="#fff"/><path d="M28 48 63 73 98 48" fill="none" stroke="#0a7870" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/><circle cx="102" cy="34" r="17" fill="#ff765a" stroke="#0a7870" stroke-width="6"/></svg>
 <h1 data-ar="تم التثبيت. باقي إضافته إلى المتصفح" data-en="Installed. Now add it to your browser"></h1>
 <button id="lang"></button>
 </header>
@@ -66,7 +66,7 @@ details{padding:4px 6px}summary{cursor:pointer;font-weight:600;color:var(--accen
 <section><b>3</b><div>
 <h2 data-ar="اسحب المجلد إلى الصفحة" data-en="Drag the folder onto the page"></h2>
 <p data-ar="فُتحت لك نافذة فيها مجلد محدد اسمه extension. اسحبه وأفلته فوق صفحة الإضافات، وسيُفتح SI-Mail وحده." data-en="A window has opened with a folder named extension selected. Drag it, drop it on the extensions page, and SI-Mail opens by itself."></p>
-<div class="page" aria-hidden="true"><div class="bar"><span data-ar="الإضافات" data-en="Extensions"></span></div><div class="drop"><div class="folder"><svg viewBox="0 0 60 46"><path d="M3 8a5 5 0 0 1 5-5h14l6 6h24a5 5 0 0 1 5 5v24a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5Z" fill="#c3a46b"/></svg>extension</div></div></div>
+<div class="page" aria-hidden="true"><div class="bar"><span data-ar="الإضافات" data-en="Extensions"></span></div><div class="drop"><div class="folder"><svg viewBox="0 0 60 46"><path d="M3 8a5 5 0 0 1 5-5h14l6 6h24a5 5 0 0 1 5 5v24a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5Z" fill="#0e8a80"/></svg>extension</div></div></div>
 </div></section>
 
 <details>

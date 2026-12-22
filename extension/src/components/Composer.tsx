@@ -178,6 +178,7 @@ export function Composer({ start, accounts, onClose, onToast, onChanged }: Props
       remember([...to, ...cc, ...bcc]);
       dirty.current = false;
       onToast(res.warning ?? t('تم الإرسال', 'Sent'), !!res.warning);
+      window.dispatchEvent(new Event('si-sent'));
       onChanged();
       onClose();
     } catch (e) { onToast(errorText(e), true); setBusy(''); sending.current = false; }

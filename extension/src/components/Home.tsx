@@ -2,6 +2,7 @@ import { ChevronLeft, FileText, Inbox, Mail, ArrowUpDown } from 'lucide-react';
 import type { Folder, MessageSummary, TriageResult } from '../../../shared/types.ts';
 import { prefs, shortDate, t } from '../i18n.ts';
 import { label } from '../mail.ts';
+import { AllClear, dayPart, Sky } from './Art.tsx';
 import { Avatar, Btn } from './ui.tsx';
 
 interface Props {
@@ -24,6 +25,7 @@ export function Home({ name, folders, items, triage, sorting, canSort, onPriorit
   return (
     <div className="home">
       <section className="hero">
+        <Sky part={dayPart()} />
         <h1>{greeting()}{first ? t(`، ${first}`, `, ${first}`) : ''}</h1>
         <p>{new Date().toLocaleDateString(prefs.lang === 'ar' ? 'ar-EG-u-ca-gregory-nu-latn' : 'en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}
           {' · '}{triage.size ? (hot.length ? t(`${urgent} عاجل و${hot.length - urgent} في انتظار ردك`, `${urgent} urgent, ${hot.length - urgent} waiting for you`) : t('لا شيء عاجل الآن', 'Nothing urgent right now'))
@@ -39,6 +41,7 @@ export function Home({ name, folders, items, triage, sorting, canSort, onPriorit
         <h2>{triage.size ? t('الأهم الآن', 'Most important now') : t('لم تقرأها بعد', 'Not read yet')}</h2>
         {next.map((m) => <button key={m.id} onClick={() => onOpen(m)}><Avatar a={m.from} /><span className="grow"><b className="ellipsis" dir="auto">{m.subject || t('(بدون موضوع)', '(no subject)')}</b><small className="ellipsis" dir="auto">{triage.get(m.id)?.reason || label(m.from)}</small></span><time>{shortDate(m.date)}</time><ChevronLeft size={16} className="muted flip" /></button>)}
       </section>}
+      {!next.length && !triage.size && inbox?.unread === 0 && <section className="clear"><AllClear /><b>{t('كل شيء تمام، لا رسائل تنتظرك', 'All clear, nothing is waiting')}</b><small>{t('خذ نَفَسًا، ثم ابدأ رسالة جديدة بالضغط على C', 'Take a breath, then press C to start a new message')}</small></section>}
       <section className="keys"><span><kbd>⌘/Ctrl K</kbd> {t('الأوامر السريعة', 'Quick commands')}</span><span><kbd>C</kbd> {t('كتابة', 'Compose')}</span><span><kbd>J</kbd> <kbd>K</kbd> {t('تنقّل', 'Navigate')}</span><span><kbd>R</kbd> {t('رد', 'Reply')}</span></section>
     </div>
   );

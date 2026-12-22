@@ -4,6 +4,7 @@ import {
 } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { HOST_NAME, type AccountConfig, type DecideView, type Decision, type FlagPatch, type Folder, type FolderRole, type MessageFull, type MessageSummary, type TriagePriority, type TriageResult } from '../../shared/types.ts';
+import { SentFlight } from './components/Art.tsx';
 import { Composer, type ComposeStart } from './components/Composer.tsx';
 import { Home } from './components/Home.tsx';
 import { Palette, type Command } from './components/Palette.tsx';
@@ -142,6 +143,7 @@ export function App({ onPrefs, resume }: { onPrefs: () => void; resume?: View })
           : <div className="center grow list">{!(account && folderErr[account.id]) && <Spinner />}</div>}
       </>}
       {compose && <Composer key={compose.key} start={compose} accounts={accounts} onClose={() => setCompose(null)} onToast={say} onChanged={() => { void loadFolders(compose.account.id); window.dispatchEvent(new Event('si-refresh')); }} />}
+      <SentFlight />
       {toast && <div className={`toast ${toast.error ? 'bad' : ''}`} role="status" onClick={() => setToast(null)}>{toast.error ? <CircleAlert size={20} /> : <CircleCheck size={20} />}{toast.text}</div>}
       {palette && <Palette commands={commands} onClose={() => setPalette(false)} onSearch={(q) => { setSettings(null); setTimeout(() => window.dispatchEvent(new CustomEvent('si-search', { detail: q }))); }} />}
     </div>
