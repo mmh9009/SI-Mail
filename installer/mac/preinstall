@@ -1,0 +1,6 @@
+#!/bin/sh
+# Clears the previous program files. Accounts and settings (config.json) stay.
+base="$2"
+case "$base" in */SI-Mail) ;; *) echo "Unexpected folder: $base"; exit 1 ;; esac
+rm -rf "$base/engine" "$base/extension" "$base/runtime"
+exit 0

@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SI-Mail</title>
+<style>
+:root{color-scheme:light dark;--bg:#e9f0ef;--panel:#fff;--soft:#f2f7f6;--line:#dbe6e4;--ink:#0e2326;--mute:#53686b;--accent:#0a7771;--on:#fff;--tint:#d8f0ec;--coral:#ff7a5c}
+@media(prefers-color-scheme:dark){:root{--bg:#081b1e;--panel:#0d2428;--soft:#143036;--line:#1f4046;--ink:#e4f0ef;--mute:#97b0b1;--accent:#4fd0c2;--on:#032522;--tint:#12403f}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.7 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:720px;margin:auto;padding:28px 18px 60px}
+header{display:flex;align-items:center;gap:14px;margin-bottom:22px}
+header svg{width:52px;height:52px;flex:none}
+h1{font-size:24px;line-height:1.35;margin:0;flex:1}
+h2{font-size:18px;margin:0 0 4px}
+p{margin:0 0 12px;color:var(--mute)}
+button{font:inherit;font-weight:600;cursor:pointer;border:1px solid var(--line);border-radius:10px;padding:7px 16px;background:var(--panel);color:var(--ink)}
+button.main{background:var(--accent);border-color:var(--accent);color:var(--on)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+section{display:grid;grid-template-columns:38px 1fr;gap:14px;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px;margin-bottom:14px}
+section>b{display:grid;place-items:center;width:38px;height:38px;border-radius:12px;background:var(--tint);color:var(--accent);font-size:18px}
+section>div{min-width:0}
+.copy{display:flex;gap:8px;align-items:stretch}
+code{direction:ltr;text-align:left;flex:1;min-width:0;overflow-wrap:anywhere;background:var(--soft);border:1px solid var(--line);border-radius:10px;padding:7px 12px;font:14px/1.6 ui-monospace,Consolas,monospace}
+/* A small drawing of the browser's extensions page */
+.page{background:var(--soft);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.bar{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line);font-size:13px}
+.bar span:first-child{flex:1;font-weight:600}
+.switch{width:38px;height:20px;border-radius:10px;background:#9aa8a8;position:relative;animation:on 4s infinite}
+.switch i{position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:#fff;animation:slide 4s infinite}
+.ring{padding:5px 8px;border:2px solid var(--coral);border-radius:10px;display:flex;align-items:center;gap:8px}
+.drop{height:150px;position:relative}
+.drop::before{content:"";position:absolute;inset:14px;border:2px dashed var(--accent);border-radius:12px;background:var(--tint);opacity:.6}
+.folder{position:absolute;top:44px;left:calc(50% - 38px);width:76px;text-align:center;font-size:12px;animation:drag 4s infinite}
+.folder svg{display:block;width:60px;margin:auto}
+@keyframes on{0%,25%{background:#9aa8a8}40%,100%{background:var(--accent)}}
+@keyframes slide{0%,25%{transform:none}40%,100%{transform:translateX(18px)}}
+@keyframes drag{0%,10%{transform:translate(170px,60px);opacity:0}20%{opacity:1}60%,90%{transform:none;opacity:1}100%{transform:none;opacity:0}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}.switch{background:var(--accent)}.switch i{transform:translateX(18px)}}
+details{padding:4px 6px}summary{cursor:pointer;font-weight:600;color:var(--accent)}details p{margin-top:10px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<header>
+<svg viewBox="0 0 128 128" aria-hidden="true"><rect width="128" height="128" rx="32" fill="#0a7771"/><rect x="20" y="42" width="80" height="58" rx="12" fill="#fff"/><path d="M22 48c1-4 5-6 10-6h56c5 0 9 2 10 6L66 72c-4 3-8 3-12 0Z" fill="#a9e6da"/><path d="M97 12c2.600 13.400 7 17.800 20 20.500-13 2.700-17.400 7.100-20 20.500-2.600-13.400-7-17.800-20-20.500 13-2.700 17.400-7.100 20-20.500Z" fill="#ff7a5c"/></svg>
+<h1 data-ar="تم التثبيت. باقي إضافته إلى المتصفح" data-en="Installed. Now add it to your browser"></h1>
+<button id="lang"></button>
+</header>
+<p id="other" hidden data-ar="افتح هذه الصفحة في Chrome أو Edge أو Brave. الإضافة لا تعمل في Safari أو Firefox." data-en="Open this page in Chrome, Edge or Brave. The extension does not work in Safari or Firefox."></p>
+
+<section><b>1</b><div>
+<h2 data-ar="افتح صفحة الإضافات" data-en="Open the extensions page"></h2>
+<p data-ar="انسخ هذا العنوان، ثم افتح تبويبًا جديدًا والصقه في شريط العنوان واضغط Enter." data-en="Copy this address, open a new tab, paste it into the address bar and press Enter."></p>
+<div class="copy"><code id="address"></code><button class="main" data-copy="address"></button></div>
+</div></section>
+
+<section><b>2</b><div>
+<h2 data-ar="شغّل «وضع المطوّر»" data-en="Turn on “Developer mode”"></h2>
+<p data-ar="المفتاح في أعلى صفحة الإضافات. اتركه مفعّلًا، فالمتصفح يوقف الإضافة إذا أغلقته." data-en="The switch is at the top of the extensions page (on the left in Edge). Leave it on: the browser stops the extension if you turn it off."></p>
+<div class="page" aria-hidden="true"><div class="bar"><span data-ar="الإضافات" data-en="Extensions"></span><div class="ring">Developer mode <div class="switch" dir="ltr"><i></i></div></div></div></div>
+</div></section>
+
+<section><b>3</b><div>
+<h2 data-ar="اسحب المجلد إلى الصفحة" data-en="Drag the folder onto the page"></h2>
+<p data-ar="فُتحت لك نافذة فيها مجلد محدد اسمه extension. اسحبه وأفلته فوق صفحة الإضافات، وسيُفتح SI-Mail وحده." data-en="A window has opened with a folder named extension selected. Drag it, drop it on the extensions page, and SI-Mail opens by itself."></p>
+<div class="page" aria-hidden="true"><div class="bar"><span data-ar="الإضافات" data-en="Extensions"></span></div><div class="drop"><div class="folder"><svg viewBox="0 0 60 46"><path d="M3 8a5 5 0 0 1 5-5h14l6 6h24a5 5 0 0 1 5 5v24a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5Z" fill="#17b3a3"/></svg>extension</div></div></div>
+</div></section>
+
+<details>
+<summary data-ar="السحب لم ينجح، أو لا أجد المجلد؟" data-en="Dragging did not work, or you cannot find the folder?"></summary>
+<p data-ar="اضغط الزر Load unpacked في صفحة الإضافات (يظهر بعد تشغيل وضع المطوّر)، ثم اختر هذا المجلد:" data-en="Press “Load unpacked” on the extensions page (it appears once Developer mode is on), then choose this folder:"></p>
+<div class="copy"><code id="folder"></code><button data-copy="folder"></button></div>
+<p id="how"></p>
+</details>
+</main>
+<script>
+const FOLDER = "";
+const $ = (id) => document.getElementById(id);
+const brands = (navigator.userAgentData?.brands ?? []).map((b) => b.brand).join();
+const edge = /Edge/.test(brands), brave = /Brave/.test(brands), mac = /Mac/.test(navigator.userAgent);
+let lang = navigator.language.startsWith('ar') ? 'ar' : 'en';
+$('address').textContent = `${edge ? 'edge' : brave ? 'brave' : 'chrome'}://extensions`;
+$('folder').textContent = FOLDER;
+$('other').hidden = !!navigator.userAgentData;
+function show() {
+  const ar = lang === 'ar';
+  document.documentElement.lang = lang;
+  document.documentElement.dir = ar ? 'rtl' : 'ltr';
+  for (const e of document.querySelectorAll('[data-ar]')) e.textContent = e.dataset[lang];
+  for (const b of document.querySelectorAll('[data-copy]')) b.textContent = ar ? 'نسخ' : 'Copy';
+  $('lang').textContent = ar ? 'English' : 'العربية';
+  $('how').textContent = mac
+    ? (ar ? 'في نافذة الاختيار اضغط ⌘ و⇧ وG معًا، ثم الصق المسار واضغط Enter.' : 'In the file window press ⌘ ⇧ G, paste the path and press Enter.')
+    : (ar ? 'في نافذة الاختيار الصق المسار في خانة Folder ثم اضغط Select Folder.' : 'In the file window paste the path into the Folder box and press Select Folder.');
+}
+$('lang').onclick = () => { lang = lang === 'ar' ? 'en' : 'ar'; show(); };
+for (const b of document.querySelectorAll('[data-copy]')) b.onclick = async () => {
+  const code = $(b.dataset.copy);
+  try { await navigator.clipboard.writeText(code.textContent); } catch {
+    getSelection().selectAllChildren(code);
+    document.execCommand('copy');
+  }
+  b.textContent = lang === 'ar' ? 'تم النسخ ✓' : 'Copied ✓';
+  setTimeout(show, 2000);
+};
+show();
+</script>
+</body>
+</html>

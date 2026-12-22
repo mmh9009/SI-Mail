@@ -1,0 +1,14 @@
+#!/bin/sh
+set -e
+base="$2"
+# hw.optional.arm64 tells the truth even when Installer itself runs under Rosetta.
+if [ "$(sysctl -n hw.optional.arm64 2>/dev/null)" = 1 ]; then arch=arm64; else arch=x64; fi
+mv "$base/runtime/node-$arch" "$base/runtime/node"
+rm -f "$base/runtime/node-arm64" "$base/runtime/node-x64"
+"$base/runtime/node" "$base/register.mjs"
+# An engine that is still running is the previous version; the browser starts the new one by itself.
+pkill -U "$(id -u)" -f "$base/engine/engine.mjs" || true
+if [ -z "$COMMAND_LINE_INSTALL" ] || [ -n "$SI_MAIL_OPEN" ]; then
+  "$base/runtime/node" "$base/register.mjs" --open >/dev/null 2>&1 &
+fi
+exit 0

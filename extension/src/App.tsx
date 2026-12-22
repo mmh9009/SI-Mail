@@ -1,5 +1,5 @@
 import {
-  Archive, Bot, CircleAlert, CircleCheck, FileText, Flag, Folder as FolderIcon, FolderInput, Inbox, Mail, MailOpen, Menu as MenuIcon, Moon, PanelRightClose, Paperclip, Pencil, RefreshCw, Reply, Search, Send, Settings as Gear, ShieldAlert, Sparkles, Sun, Trash2, UserPlus, Zap,
+  Archive, Bot, CircleAlert, CircleCheck, Download, FileText, Flag, Folder as FolderIcon, FolderInput, Inbox, Mail, MailOpen, Menu as MenuIcon, Moon, PanelRightClose, Paperclip, Pencil, RefreshCw, Reply, Search, Send, Settings as Gear, ShieldAlert, Sparkles, Sun, Trash2, UserPlus, Zap,
   type LucideIcon,
 } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
@@ -125,12 +125,15 @@ export function App({ onPrefs }: { onPrefs: () => void }) {
   );
 }
 
+const RELEASES = 'https://github.com/mmh9009/SI-Mail/releases/latest';
+const INSTALLER = /Windows/.test(navigator.userAgent) ? `${RELEASES}/download/SI-Mail-Windows.exe` : /Mac/.test(navigator.userAgent) ? `${RELEASES}/download/SI-Mail-Mac.pkg` : RELEASES;
+
 function EngineDown({ message, onRetry }: { message: string; onRetry: () => void }) {
   return <div className="center setup"><img src="/logo.svg" width={72} height={72} alt="" />
     <h1>{t('محرّك البريد غير متصل', 'The mail engine is not connected')}</h1>
-    <p>{t('المتصفح لا يسمح للإضافات بالاتصال بسيرفرات البريد مباشرة، لذلك تعمل الإضافة مع محرّك صغير على جهازك. ثبّته مرة واحدة من مجلد المشروع:', 'Browsers do not let extensions talk to mail servers directly, so this one works with a small engine on your computer. Install it once from the project folder:')}</p>
-    <pre dir="ltr">npm install{'\n'}npm run setup</pre>
-    <Btn variant="primary" icon={RefreshCw} onClick={onRetry}>{t('إعادة المحاولة', 'Try again')}</Btn>
+    <p>{t('تعمل الإضافة مع محرّك صغير على جهازك يتصل بسيرفر بريدك. نزّل ملف التثبيت وافتحه مرة واحدة، ثم اضغط «إعادة المحاولة».', 'The extension works with a small engine on your computer that connects to your mail server. Download the installer, open it once, then press “Try again”.')}</p>
+    <div className="row"><a className="btn primary" href={INSTALLER} target="_blank" rel="noreferrer"><Download size={17} />{t('تنزيل ملف التثبيت', 'Download the installer')}</a>
+      <Btn icon={RefreshCw} onClick={onRetry}>{t('إعادة المحاولة', 'Try again')}</Btn></div>
     <small dir="ltr">{HOST_NAME}: {message}</small></div>;
 }
 

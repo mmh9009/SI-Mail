@@ -179,4 +179,8 @@ chrome.notifications.onClicked.addListener((id) => { chrome.notifications.clear(
 void reopen();
 // An open native port keeps the worker alive, so new-mail notifications work with the app tab closed.
 chrome.runtime.onStartup.addListener(() => { engine(); });
-chrome.runtime.onInstalled.addListener(() => { engine(); });
+chrome.runtime.onInstalled.addListener(({ reason }) => {
+  engine();
+  // Shows a new user that adding the folder worked, and where to go next.
+  if (reason === 'install') void openApp();
+});
