@@ -27,7 +27,15 @@ export function App({ onPrefs }: { onPrefs: () => void }) {
   const [down, setDown] = useState('');
   const [folders, setFolders] = useState<Record<string, Folder[]>>({});
   const [folderErr, setFolderErr] = useState<Record<string, string>>({});
-  const [place, setPlace] = useState<Place | null>(null);
+  const [active, setActive] = useState(prefs.account);
+  /** Folder last opened in each account, so switching back returns to it */
+  const [lastFolder, setLastFolder] = useState<Record<string, string>>({});
+  /** Without a folder: wherever the user left that account. */
+  const go = useCallback((accountId: string, folderId?: string) => {
+    setSettings(null); setNav(false); setActive(accountId);
+    if (folderId) setLastFolder((l) => ({ ...l, [accountId]: folderId }));
+    if (prefs.account !== accountId) void savePrefs({ account: accountId });
+  }, []);
   const [settings, setSettings] = useState<SettingsTab | null>(null);
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
   const [compose, setCompose] = useState<(ComposeStart & { key: number }) | null>(null);
@@ -51,7 +59,6 @@ export function App({ onPrefs }: { onPrefs: () => void }) {
       const list = await rpc('mail.folders', { accountId });
       setFolders((f) => ({ ...f, [accountId]: list }));
       setFolderErr((e) => ({ ...e, [accountId]: '' }));
-      setPlace((p) => p ?? { accountId, folderId: (list.find((f) => f.role === 'inbox') ?? list[0])?.id ?? '' });
     } catch (e) { setFolderErr((x) => ({ ...x, [accountId]: errorText(e) })); }
   }, []);
   const loadAccounts = useCallback(async () => {
@@ -59,13 +66,25 @@ export function App({ onPrefs }: { onPrefs: () => void }) {
       const list = await rpc('accounts.list');
       setAccounts(list); setDown('');
       rpc('decide.settings').then(setDecide, () => {});
-      setPlace((p) => (p && list.some((a) => a.id === p.accountId) ? p : null));
       if (!list.length) setSettings('accounts');
       for (const a of list) void loadFolders(a.id);
     } catch (e) { setDown((e as RpcError).message || 'error'); }
   }, [loadFolders]);
   useEffect(() => { void loadAccounts(); }, [loadAccounts]);
   useEffect(() => on('mail.new', (n) => void loadFolders(n.accountId)), [loadFolders]);
+
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      const n = /^Digit([1-9])$/.exec(e.code)?.[1];
+      const el = e.target as HTMLElement;
+      // Alt+digit types a symbol on a Mac, so it stays a letter key inside text fields.
+      if (!n || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || settings || el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
+      const a = accounts?.[Number(n) - 1];
+      if (a) { e.preventDefault(); go(a.id); }
+    };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, [accounts, settings, go]);
 
   const openCompose = useCallback((start: ComposeStart) => {
     setCompose((c) => { if (c) { say(t('أنهِ الرسالة المفتوحة أولًا', 'Finish the open message first'), true); return c; } return { ...start, key: Date.now() }; });
@@ -74,11 +93,14 @@ export function App({ onPrefs }: { onPrefs: () => void }) {
   if (down) return <EngineDown message={down} onRetry={() => void loadAccounts()} />;
   if (!accounts) return <Spinner />;
   if (update.status?.mandatory && !compose) return <UpdateGate s={update.status} />;
-  const account = accounts.find((a) => a.id === place?.accountId) ?? accounts[0];
+  const account = accounts.find((a) => a.id === active) ?? accounts[0];
+  const list = account && folders[account.id];
+  const folder = list && (list.find((f) => f.id === lastFolder[account.id]) ?? list.find((f) => f.role === 'inbox') ?? list[0]);
+  const place: Place | null = folder ? { accountId: account.id, folderId: folder.id } : null;
   const dark = isDark();
   const commands: Command[] = [
     ...(account ? [{ label: t('رسالة جديدة', 'New message'), hint: 'C', icon: Pencil, run: () => openCompose({ mode: 'new', account }) }] : []),
-    ...accounts.flatMap((a) => (folders[a.id] ?? []).map((f) => ({ label: folderName(f), hint: a.email, icon: f.role ? ICONS[f.role] : FolderIcon, run: () => { setSettings(null); setPlace({ accountId: a.id, folderId: f.id }); } }))),
+    ...accounts.flatMap((a) => (folders[a.id] ?? []).map((f) => ({ label: folderName(f), hint: a.email, icon: f.role ? ICONS[f.role] : FolderIcon, run: () => go(a.id, f.id) }))),
     { label: t('إعدادات الذكاء الاصطناعي', 'AI settings'), icon: Bot, run: () => setSettings('ai') },
     { label: t('إعدادات التصنيف الفوري', 'Classification settings'), icon: Zap, run: () => setSettings('decide') },
     { label: t('إضافة أو تعديل حساب', 'Add or edit an account'), icon: UserPlus, run: () => setSettings('accounts') },
@@ -93,19 +115,18 @@ export function App({ onPrefs }: { onPrefs: () => void }) {
           <div className="brand"><img src="/logo.svg" width={34} height={34} alt="" /><b className="grow">SI-Mail</b>
             <Btn icon={PanelRightClose} variant="ghost" className="fold" title={prefs.rail ? t('توسيع القائمة', 'Expand sidebar') : t('طي القائمة', 'Collapse sidebar')} aria-expanded={!prefs.rail} onClick={() => setPref({ rail: !prefs.rail })} /></div>
           <Btn variant="primary" icon={Pencil} className="new" onClick={() => account && openCompose({ mode: 'new', account })}>{t('رسالة جديدة', 'New message')}</Btn>
-          <nav className="scroll">{accounts.map((a) => (
-            <section key={a.id}>
-              <h3 dir="ltr" title={a.email}>{a.email}</h3>
-              {folderErr[a.id] ? <div className="error small">{folderErr[a.id]} <button className="linkish" onClick={() => void loadFolders(a.id)}>{t('إعادة المحاولة', 'Retry')}</button></div> : !folders[a.id] && <Spinner />}
-              {folders[a.id]?.map((f) => {
-                const Icon = f.role ? ICONS[f.role] : FolderIcon;
-                const here = place?.accountId === a.id && place.folderId === f.id;
-                return <button key={f.id} title={folderName(f)} className={`nav ${here ? 'on' : ''}`} aria-current={here || undefined} style={{ paddingInlineStart: 12 + f.depth * 16 }} onClick={() => { setPlace({ accountId: a.id, folderId: f.id }); setNav(false); }}>
-                  <Icon size={18} /><span className="grow ellipsis"><bdi>{folderName(f)}</bdi></span>
-                  {(f.role === 'drafts' ? f.total : f.unread) > 0 && <span className={`count ${f.role === 'inbox' ? 'hot' : ''}`}>{f.role === 'drafts' ? f.total : f.unread}</span>}</button>;
-              })}
-            </section>
-          ))}</nav>
+          {accounts.length > 1 && <AccountTabs accounts={accounts} active={account?.id} folders={folders} errors={folderErr} onPick={(id) => go(id)} />}
+          {account && <nav className="scroll">
+            <h3 dir="ltr" title={account.email}>{account.email}</h3>
+            {folderErr[account.id] ? <div className="error small">{folderErr[account.id]} <button className="linkish" onClick={() => void loadFolders(account.id)}>{t('إعادة المحاولة', 'Retry')}</button></div> : !list && <Spinner />}
+            {list?.map((f) => {
+              const Icon = f.role ? ICONS[f.role] : FolderIcon;
+              const here = place?.folderId === f.id;
+              return <button key={f.id} title={folderName(f)} className={`nav ${here ? 'on' : ''}`} aria-current={here || undefined} style={{ paddingInlineStart: 12 + f.depth * 16 }} onClick={() => go(account.id, f.id)}>
+                <Icon size={18} /><span className="grow ellipsis"><bdi>{folderName(f)}</bdi></span>
+                {(f.role === 'drafts' ? f.total : f.unread) > 0 && <span className={`count ${f.role === 'inbox' ? 'hot' : ''}`}>{f.role === 'drafts' ? f.total : f.unread}</span>}</button>;
+            })}
+          </nav>}
           <div className="foot">
             <button className="nav" title={t('الإعدادات', 'Settings')} onClick={() => setSettings('general')}><Gear size={18} />{t('الإعدادات', 'Settings')}</button>
             <Btn icon={Search} variant="ghost" title={t('الأوامر السريعة (Ctrl+K)', 'Quick commands (Ctrl+K)')} onClick={() => setPalette(true)} />
@@ -113,16 +134,34 @@ export function App({ onPrefs }: { onPrefs: () => void }) {
           </div>
         </aside>
         {nav && <div className="scrim" onClick={() => setNav(false)} />}
-        {place && account && folders[place.accountId]
-          ? <Mailbox key={`${place.accountId}/${place.folderId}`} place={place} account={account} folders={folders[place.accountId]!} composing={!!compose} decide={decide}
-            onCompose={openCompose} onToast={say} onFolders={() => void loadFolders(place.accountId)} onNav={() => setNav(true)} onAiSettings={() => setSettings('ai')} onFolder={(folderId) => setPlace({ accountId: place.accountId, folderId })} />
-          : <div className="center grow list">{!Object.values(folderErr).some(Boolean) && <Spinner />}</div>}
+        {place && account && list
+          ? <Mailbox key={`${place.accountId}/${place.folderId}`} place={place} account={account} folders={list} composing={!!compose} decide={decide}
+            onCompose={openCompose} onToast={say} onFolders={() => void loadFolders(place.accountId)} onNav={() => setNav(true)} onAiSettings={() => setSettings('ai')} onFolder={(folderId) => go(place.accountId, folderId)} />
+          : <div className="center grow list">{!(account && folderErr[account.id]) && <Spinner />}</div>}
       </>}
       {compose && <Composer key={compose.key} start={compose} accounts={accounts} onClose={() => setCompose(null)} onToast={say} onChanged={() => { void loadFolders(compose.account.id); window.dispatchEvent(new Event('si-refresh')); }} />}
       {toast && <div className={`toast ${toast.error ? 'bad' : ''}`} role="status" onClick={() => setToast(null)}>{toast.error ? <CircleAlert size={20} /> : <CircleCheck size={20} />}{toast.text}</div>}
       {palette && <Palette commands={commands} onClose={() => setPalette(false)} onSearch={(q) => { setSettings(null); setTimeout(() => window.dispatchEvent(new CustomEvent('si-search', { detail: q }))); }} />}
     </div>
   );
+}
+
+/** One letter per account; accounts that share it also show the first letter of their domain, then a number. */
+function accountLetters(accounts: AccountConfig[]): string[] {
+  const one = accounts.map((a) => a.email.charAt(0).toUpperCase());
+  const two = accounts.map((a, i) => (one.filter((x) => x === one[i]).length > 1 ? one[i]! + (a.email.split('@')[1] ?? '').charAt(0).toUpperCase() : one[i]!));
+  return two.map((x, i) => (two.filter((y) => y === x).length > 1 ? `${one[i]}${two.slice(0, i + 1).filter((y) => y === x).length}` : x));
+}
+
+function AccountTabs({ accounts, active, folders, errors, onPick }: { accounts: AccountConfig[]; active?: string; folders: Record<string, Folder[]>; errors: Record<string, string>; onPick: (id: string) => void }) {
+  const letters = accountLetters(accounts);
+  return <div className="accounts" role="group" aria-label={t('الحسابات', 'Accounts')}>{accounts.map((a, i) => {
+    const unread = folders[a.id]?.find((f) => f.role === 'inbox')?.unread ?? 0;
+    const state = errors[a.id] ? t('تعذّر الاتصال', 'Could not connect') : unread ? t(`غير المقروء: ${unread}`, `${unread} unread`) : '';
+    const name = [a.email, state].filter(Boolean).join(' · ');
+    return <button key={a.id} className={`tone-${i % 6}`} aria-pressed={a.id === active} aria-label={name} title={i < 9 ? `${name}\nAlt+${i + 1}` : name} onClick={() => onPick(a.id)}>
+      <span dir="ltr">{letters[i]}</span>{(errors[a.id] || unread > 0) && <b className={errors[a.id] ? 'bad' : ''}>{errors[a.id] ? '!' : unread > 99 ? '99+' : unread}</b>}</button>;
+  })}</div>;
 }
 
 const RELEASES = 'https://github.com/mmh9009/SI-Mail/releases/latest';

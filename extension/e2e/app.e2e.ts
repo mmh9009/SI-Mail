@@ -301,6 +301,42 @@ test('sign in with Google on the provider page; Hotmail explains what is missing
   await button('رجوع للبريد').click();
 });
 
+test('switch between accounts by letter; the open one stays open', async () => {
+  const tabs = page.locator('.accounts button');
+  const pressed = async (n: number) => page.locator(`.accounts button:nth-child(${n})[aria-pressed=true]`).waitFor();
+  assert.equal(await tabs.count(), 2);
+  assert.equal(new Set(await tabs.locator('span').allInnerTexts()).size, 2, 'each account has its own letters');
+  assert.match((await tabs.nth(1).getAttribute('aria-label'))!, /@/);
+  await pressed(1);
+  assert.equal(await page.locator('.sidebar h3').count(), 1, 'only the open account shows its folders');
+  await page.locator('.sidebar .nav', { hasText: 'المسودات' }).click();
+  await tabs.nth(1).click();
+  await pressed(2);
+  await page.locator('.sidebar .nav.on', { hasText: 'الوارد' }).waitFor();
+  await page.locator('.msg').first().waitFor();
+  // New mail counts on every account, not only on the open one.
+  imap.imap.appendMessage('INBOX', [], false, ARABIC);
+  for (const n of [0, 1]) await tabs.nth(n).locator('b').filter({ hasText: /^1$/ }).waitFor();
+  assert.match((await tabs.nth(0).getAttribute('aria-label'))!, /غير المقروء: 1/);
+  await page.locator('.toast').waitFor({ state: 'detached' });
+  await shot('12b-accounts');
+  await button('طي القائمة').click();
+  await page.locator('.sidebar.rail').waitFor();
+  await shot('12c-accounts-rail');
+  await button('توسيع القائمة').click();
+  await page.reload();
+  await pressed(2);
+  await page.locator('.msg').first().waitFor();
+  await tabs.nth(0).click();
+  await page.locator('.sidebar .nav', { hasText: 'المسودات' }).click();
+  await page.keyboard.press('Alt+Digit2');
+  await pressed(2);
+  await page.keyboard.press('Alt+Digit1');
+  await pressed(1);
+  await page.locator('.sidebar .nav.on', { hasText: 'المسودات' }).waitFor();
+  await page.locator('.sidebar .nav', { hasText: 'الوارد' }).click();
+});
+
 test('updates: a notice can wait, a required one blocks, installing brings the app back', async () => {
   const built: Record<string, Buffer> = { 'engine/engine.mjs': await readFile('dist/engine/engine.mjs') };
   for (const e of await readdir('dist/extension', { recursive: true, withFileTypes: true })) {

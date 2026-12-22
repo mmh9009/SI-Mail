@@ -90,6 +90,16 @@ kbd{padding:1px 7px;border:1px solid var(--line);border-bottom-width:2px;border-
 .nav svg{flex:none}
 .count{min-width:24px;padding:0 7px;border-radius:99px;background:var(--side-on);font-size:12px;font-weight:600;text-align:center}
 .count.hot{background:var(--coral);color:var(--on-coral)}
+/* One tile per account */
+.accounts{display:flex;flex-wrap:wrap;gap:12px 14px;padding:6px 4px 0;flex:none}
+.accounts button{position:relative;width:44px;height:44px;border-radius:14px;color:#fff;font:700 17px/1 var(--head);opacity:.82;transition:opacity .15s,transform .1s,box-shadow .15s}
+.accounts button:hover{opacity:1}
+.accounts button:active{transform:scale(.94)}
+.accounts [aria-pressed=true]{opacity:1;box-shadow:0 0 0 2px var(--side),0 0 0 4px var(--side-ink)}
+.accounts button:focus-visible{outline-offset:5px}
+.accounts b{position:absolute;top:-7px;inset-inline-end:-7px;min-width:20px;padding:0 5px;border-radius:99px;background:var(--coral);color:var(--on-coral);font:700 11px/20px 'IBM Plex Sans Arabic',system-ui,sans-serif;box-shadow:0 0 0 2px var(--side)}
+.accounts .bad{background:#b3261e;color:#fff}
+.tone-0{background:#0c7f78}.tone-1{background:#5a5fd6}.tone-2{background:#a8487f}.tone-3{background:#8a6410}.tone-4{background:#2f74b5}.tone-5{background:#4f7d2c}
 .foot{display:flex;gap:4px;padding-top:8px;border-top:1px solid var(--side-on)}
 .foot .nav{margin:0}
 .foot .btn{height:40px;width:40px;color:var(--side-mute)}
@@ -102,6 +112,7 @@ kbd{padding:1px 7px;border:1px solid var(--line);border-bottom-width:2px;border-
 .rail .new{padding:0;font-size:0;gap:0}
 .rail .nav{justify-content:center;padding-inline:0!important;font-size:0;gap:0}
 .rail .nav .grow{display:none}
+.rail .accounts{justify-content:center;padding-inline:0}
 .rail .count{position:absolute;top:1px;inset-inline-end:0;min-width:18px;padding:0 4px;font-size:10px}
 .rail .foot{flex-direction:column;align-items:center}
 }
