@@ -7,6 +7,8 @@
 المتطلبات: Node.js 22.18 أو أحدث، وChrome أو Edge أو Brave.
 
 ```sh
+git clone https://github.com/mmh9009/SI-Mail.git
+cd SI-Mail
 npm install
 npm run setup
 ```
@@ -69,8 +71,8 @@ npm run setup
 
 مرة واحدة:
 
-1. `npm run release:key` ينشئ مفتاح التوقيع في `~/.config/si-mail/release-key.pem`. **احتفظ بنسخة احتياطية منه ولا تشاركه**؛ بدونه لن تقبل النسخ المثبتة أي تحديث.
-2. ضع رابط الملف في `updateUrl` داخل `si-mail.config.json`، ثم `npm run setup`. النسخ المثبتة قبل هذه الخطوة لا تعرف الرابط وتحتاج تثبيتًا جديدًا.
+1. `npm run release:key` ينشئ مفتاح التوقيع في `~/.config/si-mail/release-key.pem`، خارج المستودع. **احتفظ بنسخة احتياطية منه ولا تشاركه ولا ترفعه**؛ بدونه لن تقبل النسخ المثبتة أي تحديث.
+2. `updateUrl` في `si-mail.config.json` يشير إلى [updates/update.json](updates/update.json) في هذا المستودع. من يعمل نسخة خاصة (fork) يغيّر الرابط وينشئ مفتاحه.
 
 لكل إصدار: ارفع `version` في `package.json`، ثم:
 
@@ -79,7 +81,7 @@ npm run release -- --notes-ar "ميزة أولى|إصلاح ثانٍ" --notes-en
 npm run release -- --mandatory --notes-ar "تحديث أمني"
 ```
 
-ارفع الملفين من `dist/release` إلى نفس المجلد على موقعك. شكل `update.json`:
+ثم ارفع التغييرات (`git add -A`، `git commit`، `git push`). يصل الملف الجديد خلال دقائق لأن GitHub يخزّنه مؤقتًا. شكل `update.json`:
 
 ```json
 {
@@ -91,7 +93,7 @@ npm run release -- --mandatory --notes-ar "تحديث أمني"
 }
 ```
 
-- `mandatory: true` يوقف كل الإصدارات الأقدم حتى تُحدَّث، و`minVersion` يوقف الأقدم منه فقط. يمكن تعديلهما وتعديل `notes` يدويًا بعد الرفع دون توقيع جديد.
+- `mandatory: true` يوقف كل الإصدارات الأقدم حتى تُحدَّث، و`minVersion` يوقف الأقدم منه فقط. يمكن تعديلهما وتعديل `notes` من موقع GitHub مباشرة دون توقيع جديد.
 - إذا تعذّر الوصول للملف يستمر التطبيق في العمل، حتى لا ينقطع أحد عن بريده.
 - إذا تغيّر إصدار `@napi-rs/keyring` يلزم تثبيت كامل بدل التحديث الآلي.
 

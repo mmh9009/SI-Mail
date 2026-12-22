@@ -1,6 +1,6 @@
 {
   "name": "si-mail",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "type": "module",
   "description": "AI-powered email client: Chrome extension + local mail engine (IMAP/SMTP/Exchange)",

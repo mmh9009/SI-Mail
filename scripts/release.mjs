@@ -1,4 +1,4 @@
-// Builds a signed update from dist/ into dist/release: upload both files to the folder of `updateUrl`.
+// Builds a signed update from dist/ into updates/: commit and push that folder to publish it.
 //   npm run release:key                       once: creates the signing key
 //   npm run release -- --notes-ar "a|b" --notes-en "a|b" [--mandatory] [--min 0.2.0]
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign } from 'node:crypto';
@@ -56,9 +56,9 @@ const manifest = {
   notes: { ar: list(o['notes-ar']), en: list(o['notes-en']) }, ...(o.page ? { page: o.page } : {}),
   package: { url: name, sha256, signature },
 };
-await rm('dist/release', { recursive: true, force: true });
-await mkdir('dist/release', { recursive: true });
-await writeFile(join('dist/release', name), data);
-await writeFile('dist/release/update.json', `${JSON.stringify(manifest, null, 2)}\n`);
-console.log(`dist/release/update.json\ndist/release/${name} (${(data.length / 1e6).toFixed(1)} MB)`);
-console.log(config.updateUrl ? `Upload both so that update.json is served at ${config.updateUrl}` : `Set updateUrl in ${configFile} to the address where update.json will live, then build and install again.`);
+await rm('updates', { recursive: true, force: true });
+await mkdir('updates', { recursive: true });
+await writeFile(join('updates', name), data);
+await writeFile('updates/update.json', `${JSON.stringify(manifest, null, 2)}\n`);
+console.log(`updates/update.json\nupdates/${name} (${(data.length / 1e6).toFixed(1)} MB)`);
+console.log(config.updateUrl ? `Commit and push updates/ to publish. Installed copies read ${config.updateUrl}` : `Set updateUrl in ${configFile} to the address where update.json will live, then build and install again.`);

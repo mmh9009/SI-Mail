@@ -1,8 +1,13 @@
 {
-  "updateUrl": "",
-  "updatePublicKey": "",
+  "updateUrl": "https://raw.githubusercontent.com/mmh9009/SI-Mail/main/updates/update.json",
+  "updatePublicKey": "MCowBQYDK2VwAyEADTzj/gYYIaen9Jte8VI539beK94N5jYVLRSOINAIURs=",
   "oauth": {
-    "google": { "clientId": "", "clientSecret": "" },
-    "microsoft": { "clientId": "" }
+    "google": {
+      "clientId": "",
+      "clientSecret": ""
+    },
+    "microsoft": {
+      "clientId": ""
+    }
   }
 }

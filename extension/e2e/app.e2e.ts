@@ -79,7 +79,7 @@ test('add an IMAP account and see the inbox', async () => {
     await box.locator('select').selectOption('none');
     await box.locator('input').nth(1).fill(String(port));
   }
-  await page.getByLabel('التوقيع').fill('منى أحمد\nFuture Care');
+  await page.getByLabel('التوقيع').fill('منى أحمد\nشركة المثال');
   await shot('1-account');
   await button('اختبار وحفظ').click();
   await page.getByText(/اسم المستخدم أو كلمة المرور غير صحيحة/).waitFor();
