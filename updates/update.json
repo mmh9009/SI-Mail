@@ -1,20 +1,21 @@
 {
-  "version": "0.3.0",
+  "version": "0.3.1",
   "mandatory": false,
   "released": "2026-12-22",
   "notes": {
     "ar": [
-      "التحديث أصبح تلقائيًا بالكامل، دون أي خطوات منك",
-      "رسالة قصيرة بعد كل تحديث تخبرك بالجديد"
+      "ملف تثبيت جاهز لـ Mac وWindows بنقرة مزدوجة",
+      "SI-Mail يفتح وحده بعد إضافته إلى المتصفح"
     ],
     "en": [
-      "Updates now install by themselves",
-      "A short note after each update tells you what changed"
+      "Double-click installers for Mac and Windows",
+      "SI-Mail opens by itself after you add it to the browser"
     ]
   },
+  "page": "https://github.com/mmh9009/SI-Mail/releases/latest",
   "package": {
-    "url": "si-mail-0.3.0.json.gz",
-    "sha256": "5ddeb6c9bbb36b363ab261790ef0370832d15ccdd4d32ab0d344612b51806889",
-    "signature": "bWIT3AavWVNCetjTCsmjFBVbZOI5ammU8wFyr6K1kfB3AMCxlVEmyp5eb1fFlTXCrfj3SOCPA8jupS+cidKIDA=="
+    "url": "si-mail-0.3.1.json.gz",
+    "sha256": "ffab28c3baaab58a5c60e4c25345b63746ff14a0e0605332162e901e7dc48556",
+    "signature": "+ypW8nFLUWjWDhSsMyHPLOK6X8rL4yMJ3fgaS6txh7UdxRWuyoDtLZ1yysI3zcjE+fI2eclt7nI/Bi93bC9kBA=="
   }
 }

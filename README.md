@@ -4,7 +4,7 @@
 
 SI-Mail is a desktop email client with a Chromium extension, a local Node.js mail engine, and optional AI assistance. It connects directly to your mail server over IMAP and SMTP or Exchange Web Services (EWS).
 
-[Quick start](#quick-start) · [Supported accounts](#supported-accounts) · [Privacy and security](#privacy-and-security) · [Development](#development) · [العربية](#العربية)
+[Install](#install) · [Build from source](#build-from-source) · [Supported accounts](#supported-accounts) · [Privacy and security](#privacy-and-security) · [Development](#development) · [العربية](#العربية)
 
 ## Features
 
@@ -13,7 +13,30 @@ SI-Mail is a desktop email client with a Chromium extension, a local Node.js mai
 - **Optional classification** — Use Jev via OpenRouter or OpenAI Decisions to label messages, surface potential phishing and deadlines, and suggest next steps.
 - **Interface** — Use SI-Mail in English or Arabic, with light and dark themes. Open the command palette with `Ctrl+K` or `⌘K`.
 
-## Quick start
+## Install
+
+| Mac (macOS 13.5 or later) | Windows (10 or 11) |
+| --- | --- |
+| [**Download SI-Mail-Mac.pkg**](https://github.com/mmh9009/SI-Mail/releases/latest/download/SI-Mail-Mac.pkg) | [**Download SI-Mail-Windows.exe**](https://github.com/mmh9009/SI-Mail/releases/latest/download/SI-Mail-Windows.exe) |
+
+1. Open the file. It includes everything SI-Mail needs and installs for your user only. It is not signed, so your system shows a warning the first time:
+   - **Windows** — Select **More info**, then **Run anyway**.
+   - **Mac** — Close the message, open **System Settings → Privacy & Security**, and select **Open Anyway**.
+2. Follow the illustrated page that opens: turn on **Developer mode** and drag the folder onto the extensions page. SI-Mail opens by itself, and later updates install automatically.
+
+On a Mac, you can paste this line into Terminal instead, which avoids the warning:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/mmh9009/SI-Mail/main/install.sh | bash
+```
+
+To uninstall, remove the browser extension. Then, on Windows, remove SI-Mail from **Settings → Apps**; on a Mac, run this in Terminal (your account settings are kept):
+
+```sh
+cd ~/Library/Application\ Support/SI-Mail && runtime/node register.mjs --uninstall
+```
+
+## Build from source
 
 **Requirements** — Node.js 22.18 or later and Chrome, Edge, or Brave (Chromium 120 or later) on macOS, Windows, or Linux.
 
@@ -28,7 +51,7 @@ npm run setup
 2. Select **Load unpacked** and choose the installed extension folder printed by `npm run setup`. That command builds the app and registers the local mail engine for your browser.
 3. Open SI-Mail from the toolbar and add a mail account. To enable AI features, choose a provider and enter your API key in SI-Mail's settings.
 
-If setup reports that it found no supported browser, open your browser once and rerun `npm run setup`. After a code change, rerun setup and reload SI-Mail from the extensions page. To uninstall, remove the browser extension and run `npm run uninstall:host`.
+If you install another browser later, open it once and rerun `npm run setup`. After a code change, rerun setup and reload SI-Mail from the extensions page. To uninstall, remove the browser extension and run `npm run uninstall:host`.
 
 ## Supported accounts
 
@@ -63,6 +86,7 @@ The public configuration ships with empty OAuth fields. Configure a provider in 
 | [`engine/`](engine/) | Native Messaging host, mail providers, AI integrations, and secure storage. |
 | [`shared/`](shared/) | TypeScript contracts shared by the extension and the engine. |
 | [`scripts/`](scripts/) | Build, installation, and release scripts. |
+| [`installer/`](installer/) | Mac and Windows installers. |
 
 ```sh
 npm run typecheck
@@ -86,6 +110,8 @@ npm run release -- --notes-en "Release note" --notes-ar "ملاحظات الإص
 
 The script builds the app and writes the signed package and manifest to `updates/`. Review the release files before committing the version bump and the `updates/` changes. Pushing those changes to the branch used by `updateUrl` publishes the update. Use `--mandatory` to require the update for older versions or `--min <version>` to require it below a specific version. Changes to the native keyring dependency require a full reinstall.
 
+Pushing a version tag, such as `v0.3.1`, makes GitHub build both installers, install each one on a real machine, and publish them as a release if every check passes.
+
 ## License
 
 [MIT](LICENSE)
@@ -94,6 +120,11 @@ The script builds the app and writes the signed package and manifest to `updates
 
 **SI-Mail** تطبيق بريد للمتصفحات المبنية على Chromium، يدعم العربية والإنجليزية ويتصل بخادم البريد مباشرةً عبر محرّك محلي. يمكنك استخدامه لإدارة أكثر من حساب، وقراءة الرسائل والبحث فيها، واستخدام التلخيص والترجمة وصياغة الردود عند إعداد مزوّد ذكاء اصطناعي.
 
-للبدء، ثبّت Node.js ‏22.18 أو أحدث واتبع [خطوات التشغيل](#quick-start). بعد تنفيذ `npm run setup`، فعّل **وضع المطوّر** في صفحة الإضافات واختر **Load unpacked**، ثم حدّد المجلد الذي طبعه أمر التثبيت. افتح SI-Mail وأضف حساب بريدك من الإعدادات. بعد ذلك تُثبَّت التحديثات تلقائيًا دون خطوات منك.
+للبدء، نزّل ملف التثبيت وافتحه: [**Mac**](https://github.com/mmh9009/SI-Mail/releases/latest/download/SI-Mail-Mac.pkg) أو [**Windows**](https://github.com/mmh9009/SI-Mail/releases/latest/download/SI-Mail-Windows.exe). الملف غير موقّع، لذلك يظهر تحذير في أول مرة:
+
+- **Windows** — اضغط **More info** ثم **Run anyway**.
+- **Mac** — أغلق الرسالة، وافتح **إعدادات النظام ← الخصوصية والأمن**، واضغط **فتح على أي حال**.
+
+بعدها تظهر صفحة مصوّرة: شغّل **وضع المطوّر** واسحب المجلد إلى صفحة الإضافات. يُفتح SI-Mail وحده لتضيف حساب بريدك، ثم تُثبَّت التحديثات تلقائيًا دون خطوات منك.
 
 تُحفظ كلمات المرور ومفاتيح API في خزنة النظام. عند استخدام ميزات الذكاء الاصطناعي، يرسل التطبيق المحتوى اللازم إلى المزوّد الذي اخترته. راجع [الخصوصية والأمان](#privacy-and-security) قبل تفعيل التصنيف التلقائي.
