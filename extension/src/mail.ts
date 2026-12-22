@@ -38,7 +38,11 @@ export function cleanForEditor(html: string): string {
   return frag.body.innerHTML;
 }
 
-export const hasRemoteContent = (html: string): boolean => /(?:src|background|srcset|poster)\s*=\s*["']?\s*(?:https?:)?\/\//i.test(html) || /url\(\s*["']?\s*(?:https?:)?\/\//i.test(html);
+// A serialised style="" attribute writes the quotes inside url() as &quot;.
+export const hasRemoteContent = (html: string): boolean => /(?:src|background|srcset|poster)\s*=\s*["']?\s*(?:https?:)?\/\//i.test(html) || /url\(\s*(?:["']|&quot;)?\s*(?:https?:)?\/\//i.test(html);
+
+/** "//host/picture" takes the scheme of the page around it, which here is the extension's own and leads nowhere. */
+const withScheme = (html: string) => html.replace(/((?:src|background|srcset|poster)="\s*|url\(\s*(?:["']|&quot;)?\s*)\/\//gi, '$1https://');
 
 export const hasCid = (html: string, id: string): boolean => {
   for (const m of html.matchAll(/cid:([^"'\s)>]+)/gi)) if (m[1] === id || decodeURIComponentSafe(m[1]!) === id) return true;
@@ -50,6 +54,7 @@ const decodeURIComponentSafe = (s: string) => { try { return decodeURIComponent(
 
 /** Document shown in the sandboxed frame. Its own CSP is what actually blocks trackers. */
 export function frameDoc(html: string, allowRemote: boolean): string {
+  if (allowRemote) html = withScheme(html);
   const img = allowRemote ? 'data: https: http:' : 'data:';
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${img}; style-src 'unsafe-inline'; font-src data:"><meta name="referrer" content="no-referrer"><style>html{background:#fff;color:#1b1f23}body{margin:0;padding:2px;font:15px/1.65 'IBM Plex Sans Arabic',system-ui,sans-serif;overflow-wrap:anywhere}img{max-width:100%;height:auto}pre{white-space:pre-wrap}blockquote{margin-inline:0;padding-inline-start:12px;border-inline-start:2px solid #d0d7de;color:#57606a}</style></head><body dir="auto">${html}</body></html>`;
 }
