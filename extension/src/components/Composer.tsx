@@ -10,6 +10,7 @@ import { errorText, rpc } from '../rpc.ts';
 import { ToneLang, useAi } from './ai.tsx';
 import type { AiReply } from './Reader.tsx';
 import { AddressInput, Btn } from './ui.tsx';
+import { UndoSend } from './UndoSend.tsx';
 
 export interface ComposeStart { mode: ComposeMode; account: AccountConfig; original?: MessageFull; to?: Address[]; ai?: AiReply }
 /** Where a stored draft lives. Message ids mean nothing outside their own account. */
@@ -245,13 +246,7 @@ export function Composer({ start, accounts, onClose, onToast, onChanged }: Props
   const preview = useMemo(() => frameDoc(replaceCids(quote, new Map(files.filter((f) => f.contentId).map((f) => [f.contentId!, `data:${f.mime};base64,${f.base64}`]))), false), [quote, files]);
 
   return (<>
-    {leaving !== null && <div className="undo-send" role="region" aria-label={t('إرسال الرسالة', 'Sending the message')}>
-      {leaving > 0 ? <>
-        <span role="status">{t('سيتم إرسال الرسالة', 'Your message will be sent')}</span>
-        <b aria-hidden>{leaving}</b>
-        <Btn icon={Undo2} onClick={undoSend}>{t('تراجع', 'Undo')}</Btn>
-      </> : <span role="status">{t('جاري الإرسال…', 'Sending…')}</span>}
-    </div>}
+    {leaving !== null && <UndoSend left={leaving} seconds={UNDO_SECONDS} onUndo={undoSend} />}
     {/* Hidden, not closed, while it can still be taken back: undo returns it exactly as it was. */}
     <div hidden={leaving !== null} className={`composer ${big ? 'big' : ''}`} role="dialog" aria-label={t('رسالة', 'Message')}
       onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && !(e.target as Element).closest('.compose-ai')) { e.preventDefault(); requestSend(); } }}

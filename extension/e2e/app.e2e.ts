@@ -361,7 +361,7 @@ test('mail typed in Arabic and English reaches the recipient with a good font an
   await page.keyboard.type('Hello from SI-Mail');
   await shot('17-font');
   await button('إرسال', '.composer').click();
-  await c.waitFor({ state: 'detached' });
+  await c.waitFor({ state: 'detached', timeout: 20_000 });
   const raw = [...smtp.received, ...tokenSmtp.received].find((m) => m.to.includes('font@partner.test'))!.raw;
   const { html } = await simpleParser(raw);
   if (shots) await writeFile(join(shots, 'sent.html'), html as string);
