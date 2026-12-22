@@ -299,7 +299,7 @@ button.stat:hover{border-color:var(--accent);transform:translateY(-2px)}
 .hg .stream{stroke:var(--coral);stroke-width:2;stroke-dasharray:4 2;animation:march .9s linear infinite}
 .hg .grain{fill:var(--coral);animation:hop .6s ease-out infinite}
 .hg .grain.two{animation-delay:.3s}
-.track{position:relative;height:26px}
+.track{position:relative;height:36px}
 .track::before,.track i{content:'';position:absolute;inset-inline-start:0;bottom:3px;height:4px;border-radius:4px}
 .track::before{width:100%;background:var(--accent-soft)}
 .track i{background:linear-gradient(90deg,var(--accent),var(--coral));animation:run var(--wait) linear both}
