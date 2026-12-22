@@ -1,0 +1,35 @@
+{
+  "manifest_version": 3,
+  "name": "SI-Mail – بريد ذكي",
+  "short_name": "SI-Mail",
+  "version": "0.1.0",
+  "description": "عميل بريد إلكتروني كامل (IMAP / SMTP / Exchange) مدعوم بالذكاء الاصطناعي.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEApFGuDnydUDO6hu6c7suci1Ad3c71fs7oQzqXsDO3eFxbhkXcZ+ruC4YgKT1jxYlQ0fhfi6GOqGGWE7ur3mVbEE5q7M1ZxEcpDHlGBB966xduJhBz20yDGRnEL5ea3mMaVVNBOPGMJw+atIYdBCd+0/WgIbMVe+CHcqlyxlk8cqVwO0qBhfTWmWlvo7qf0Dhbzw3iIeOsoP1NZPwYkuiB9OD14R3aLlKGHpgGvUUHOKIgTE2CxoJSy+qe0gJ2qIBIqGgS+Vy/OiPE7xGMv2VNgd8OoX3T1Yzk6ctiEdga662FyigNArGLVcElJsurzBf34Sg2L8S3Wx8TvXmdf90hpwIDAQAB",
+  "minimum_chrome_version": "120",
+  "permissions": [
+    "nativeMessaging",
+    "notifications",
+    "storage"
+  ],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "SI-Mail",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; script-src 'self'; object-src 'none'; connect-src 'self'; img-src 'self' data: blob: https: http:; style-src 'self' 'unsafe-inline'; font-src 'self' data:; frame-src 'self'; base-uri 'none'; form-action 'none'"
+  }
+}

@@ -1,0 +1,356 @@
+import { randomUUID } from 'node:crypto';
+import { platform } from 'node:os';
+import { join } from 'node:path';
+import type {
+  AccountConfig, AiProviderId, AiSettingsView, DecideProviderId, DecideView, EngineEvents, OAuthId, Rpc, RpcMethod, RpcParams, RpcResult, ServerEndpoint, TriageResult,
+} from '../../shared/types.ts';
+import { decide, decidePriority, decisionModels, type DecideConnection } from './ai/decide.ts';
+import { buildPrompt, parseTriage, triagePrompt } from './ai/prompts.ts';
+import { listModels, runAi, type AiConnection } from './ai/providers.ts';
+import { appConfig, VERSION, type AppConfig } from './config.ts';
+import { MailError } from './errors.ts';
+import { beginSignIn, TokenSource, type SignInFlow } from './oauth.ts';
+import { EwsProvider } from './providers/ews.ts';
+import { ImapProvider, type Secret } from './providers/imap.ts';
+import type { MailProvider } from './providers/provider.ts';
+import type { Store, Vault } from './store.ts';
+import { extensionVersion, Updater } from './update.ts';
+
+const FIRST_UPDATE_CHECK_MS = 5_000;
+const UPDATE_CHECK_MS = 6 * 3_600_000;
+const AI_IDS: AiProviderId[] = ['anthropic', 'openai', 'gemini'];
+const pwKey = (id: string) => `account:${id}`;
+const aiKey = (id: AiProviderId) => `ai:${id}`;
+const DECIDE_IDS: DecideProviderId[] = ['jev', 'openai'];
+const decideKey = (id: DecideProviderId) => `decide:${id}`;
+
+type Emit = <E extends keyof EngineEvents>(event: E, data: EngineEvents[E]) => void;
+type Handlers = { [M in RpcMethod]: (p: RpcParams<M>) => Promise<RpcResult<M>> };
+
+export function createProvider(a: AccountConfig, secret: Secret): MailProvider {
+  if (a.type !== 'ews') return new ImapProvider(a, secret);
+  if (typeof secret !== 'string') throw new MailError('invalid', 'Exchange accounts need a password');
+  return new EwsProvider(a, secret);
+}
+
+export class Engine {
+  private store: Store;
+  private vault: Vault;
+  private emit: Emit;
+  private providers = new Map<string, Promise<MailProvider>>();
+  private streams = new Map<string, AbortController>();
+
+  private flows = new Map<string, SignInFlow & { provider: OAuthId }>();
+  private config: AppConfig;
+  private base?: string;
+  private updater: Updater;
+  private updateTimer?: NodeJS.Timeout;
+
+  /** `base`: installation folder, when installed. */
+  constructor(store: Store, vault: Vault, emit: Emit, { config = appConfig, base }: { config?: AppConfig; base?: string } = {}) {
+    this.config = config;
+    this.base = base;
+    this.updater = new Updater(config, base);
+    this.store = store;
+    this.vault = vault;
+    this.emit = emit;
+  }
+
+  private watchUpdates(delay: number): void {
+    this.updateTimer = setTimeout(() => {
+      // A failed check is not worth interrupting anyone; the next one retries.
+      void this.updater.check().then((s) => { if (s.available) this.emit('update.available', s); }, () => {});
+      this.watchUpdates(UPDATE_CHECK_MS);
+    }, delay);
+    this.updateTimer.unref();
+  }
+
+  /** Connects every account in the background so new-mail notifications work without opening the app. */
+  async start(): Promise<void> {
+    if (this.config.updateUrl) this.watchUpdates(FIRST_UPDATE_CHECK_MS);
+    for (const a of (await this.store.get()).accounts) void this.provider(a.id).catch(() => {});
+  }
+
+  async stop(): Promise<void> {
+    clearTimeout(this.updateTimer);
+    for (const f of this.flows.values()) f.cancel();
+    for (const s of this.streams.values()) s.abort();
+    await Promise.allSettled([...this.providers.values()].map(async (p) => (await p).close()));
+    this.providers.clear();
+  }
+
+  handle<M extends RpcMethod>(method: M, params: RpcParams<M>): Promise<RpcResult<M>> {
+    if (!Object.hasOwn(this.handlers, method)) throw new MailError('invalid', `Unknown method ${method}`);
+    return (this.handlers[method] as (p: RpcParams<M>) => Promise<RpcResult<M>>)(params);
+  }
+
+  private provider(accountId: string): Promise<MailProvider> {
+    let p = this.providers.get(accountId);
+    if (!p) {
+      p = (async () => {
+        const account = (await this.store.get()).accounts.find((a) => a.id === accountId);
+        if (!account) throw new MailError('not_found', 'Account not found');
+        const provider = createProvider(account, await this.secret(account));
+        provider.watch((n) => this.emit('mail.new', { accountId, ...n }));
+        return provider;
+      })();
+      this.providers.set(accountId, p);
+      p.catch(() => this.providers.delete(accountId));
+    }
+    return p;
+  }
+
+  private async drop(accountId: string): Promise<void> {
+    const p = this.providers.get(accountId);
+    this.providers.delete(accountId);
+    await p?.then((x) => x.close()).catch(() => {});
+  }
+
+  private async secret(account: AccountConfig): Promise<Secret> {
+    const key = pwKey(account.id);
+    if (account.oauth) return new TokenSource(account.oauth, this.config.oauth[account.oauth], () => this.vault.get(key), (t) => this.vault.set(key, t)).get;
+    const password = await this.vault.get(key);
+    if (password === null) throw new MailError('auth', 'No saved password for this account');
+    return password;
+  }
+
+  /** Accounts created by signing in: only the name and signature are editable, never where the token goes. */
+  private async signedIn(edited: AccountConfig): Promise<AccountConfig | undefined> {
+    const saved = (await this.store.get()).accounts.find((a) => a.id === edited.id);
+    if (!edited.oauth && !saved?.oauth) return undefined;
+    if (!saved?.oauth) throw new MailError('invalid', 'Use the sign-in button for this account');
+    return { ...saved, name: edited.name.trim(), signature: edited.signature };
+  }
+
+  private async password(account: AccountConfig, given?: string): Promise<string> {
+    if (given) return given;
+    // A stored password may only go to the server it was saved for, never to a newly typed address.
+    const saved = (await this.store.get()).accounts.find((a) => a.id === account.id);
+    if (saved && servers(saved) === servers(account)) {
+      const pw = await this.vault.get(pwKey(account.id));
+      if (pw !== null) return pw;
+    }
+    throw new MailError('invalid', 'Enter the password');
+  }
+
+  private async keep(a: AccountConfig, secret?: string): Promise<AccountConfig> {
+    if (secret !== undefined) await this.vault.set(pwKey(a.id), secret);
+    await this.store.update((c) => {
+      const i = c.accounts.findIndex((x) => x.id === a.id);
+      if (i >= 0) c.accounts[i] = a; else c.accounts.push(a);
+    });
+    await this.drop(a.id);
+    void this.provider(a.id).catch(() => {});
+    return a;
+  }
+
+  private async aiView(): Promise<AiSettingsView> {
+    const { ai } = await this.store.get();
+    const has = await Promise.all(AI_IDS.map(async (id) => [id, !!(await this.vault.get(aiKey(id)))] as const));
+    return { ...ai, hasKey: Object.fromEntries(has) as Record<AiProviderId, boolean> };
+  }
+
+  private async decideSecret(id: DecideProviderId): Promise<string | null> {
+    const own = await this.vault.get(decideKey(id));
+    if (own || id !== 'openai') return own;
+    // The writing key works here too, unless it belongs to a custom gateway.
+    return (await this.store.get()).ai.providers.openai.baseUrl ? null : this.vault.get(aiKey('openai'));
+  }
+
+  private async decideView(): Promise<DecideView> {
+    const { decide: d } = await this.store.get();
+    return { ...d, hasKey: { jev: !!(await this.decideSecret('jev')), openai: !!(await this.decideSecret('openai')) } };
+  }
+
+  private async decideCall(): Promise<DecideConnection> {
+    const { decide: d } = await this.store.get();
+    if (d.active === 'off') throw new MailError('invalid', 'Choose a decision model in Settings');
+    const key = await this.decideSecret(d.active);
+    if (!key) throw new MailError('ai_key', 'Add a key for the decision model in Settings');
+    return { provider: d.active, key, model: d.models[d.active], baseUrl: this.config.decideUrl };
+  }
+
+  private async aiCall(tier: 'fast' | 'smart'): Promise<AiConnection & { model: string }> {
+    const { ai } = await this.store.get();
+    const cfg = ai.providers[ai.active];
+    const key = await this.vault.get(aiKey(ai.active));
+    if (!key) throw new MailError('ai_key', 'Add an AI API key in Settings');
+    const model = tier === 'fast' ? cfg.fastModel : cfg.smartModel;
+    if (!model) throw new MailError('invalid', 'Choose an AI model in Settings');
+    return { provider: ai.active, key, baseUrl: cfg.baseUrl, model };
+  }
+
+  private handlers: Handlers = {
+    'engine.info': async () => ({
+      version: VERSION, platform: platform(),
+      oauth: { google: !!this.config.oauth.google.clientId, microsoft: !!this.config.oauth.microsoft.clientId },
+      extensionDir: this.base && join(this.base, 'extension'), extensionVersion: await extensionVersion(this.base),
+    }),
+
+    'accounts.list': async () => (await this.store.get()).accounts,
+    'accounts.test': async ({ account, password }) => {
+      const signed = await this.signedIn(account);
+      const a = signed ?? checkAccount(account);
+      const p = createProvider(a, signed ? await this.secret(signed) : await this.password(a, password));
+      try {
+        const [folders] = await Promise.all([p.listFolders(), p instanceof ImapProvider ? p.verifySmtp() : undefined]);
+        return { folders: folders.length };
+      } finally { await p.close(); }
+    },
+    'accounts.save': async ({ account, password }) => {
+      const signed = await this.signedIn(account);
+      if (signed) return this.keep(signed);
+      const a = checkAccount(account);
+      const pw = await this.password(a, password);
+      if (!a.id) a.id = randomUUID();
+      return this.keep(a, pw);
+    },
+    'accounts.remove': async ({ id }) => {
+      await this.drop(id);
+      await this.store.update((c) => { c.accounts = c.accounts.filter((a) => a.id !== id); });
+      await this.vault.delete(pwKey(id));
+      return null;
+    },
+
+    'oauth.begin': async ({ provider, email }) => {
+      const flow = await beginSignIn(provider, this.config.oauth[provider], email);
+      this.flows.set(flow.id, { ...flow, provider });
+      return { flowId: flow.id, url: flow.url };
+    },
+    'oauth.finish': async ({ flowId, name, signature }) => {
+      const flow = this.flows.get(flowId);
+      if (!flow) throw new MailError('cancelled', 'Sign-in was cancelled');
+      try {
+        const r = await flow.done;
+        // Signing in to an account that is already here renews it instead of adding it twice.
+        const old = (await this.store.get()).accounts.find((a) => a.oauth === flow.provider && a.email.toLowerCase() === r.email.toLowerCase());
+        const account: AccountConfig = {
+          id: old?.id ?? randomUUID(), type: 'imap', oauth: flow.provider, email: r.email, username: r.username, imap: r.imap, smtp: r.smtp,
+          name: name.trim() || old?.name || r.email.split('@')[0]!, signature: signature || old?.signature,
+        };
+        let refreshToken = r.refreshToken;
+        const p = new ImapProvider(account, new TokenSource(flow.provider, this.config.oauth[flow.provider], async () => refreshToken, async (t) => { refreshToken = t; }, r.reply).get);
+        let warning: string | undefined;
+        try {
+          await p.listFolders();
+          // Reading works, so keep the account; some new Outlook.com mailboxes may not send at first.
+          await p.verifySmtp().catch((e: Error) => { warning = e.message; });
+        } finally { await p.close(); }
+        return { account: await this.keep(account, refreshToken), warning };
+      } finally { this.flows.delete(flowId); }
+    },
+    'oauth.cancel': async ({ flowId }) => { this.flows.get(flowId)?.cancel(); this.flows.delete(flowId); return null; },
+
+    'decide.settings': () => this.decideView(),
+    'decide.save': async ({ settings: s, keys }) => {
+      for (const id of DECIDE_IDS) {
+        const key = keys[id];
+        if (key === '') await this.vault.delete(decideKey(id));
+        else if (key) await this.vault.set(decideKey(id), key.trim());
+      }
+      const labels = s.labels.map((l) => ({ name: l.name.trim().slice(0, 40), when: l.when.trim().slice(0, 300) })).filter((l) => l.name).slice(0, 20);
+      await this.store.update((c) => { c.decide = { active: s.active, auto: s.auto, models: { jev: s.models.jev.trim(), openai: s.models.openai.trim() }, labels }; });
+      return this.decideView();
+    },
+    'decide.models': ({ provider }) => decisionModels(provider),
+    'decide.email': async ({ email }) => decide(await this.decideCall(), email, (await this.store.get()).decide.labels),
+
+    'update.check': () => this.updater.check(),
+    'update.install': () => this.updater.install(),
+
+    'mail.folders': async ({ accountId }) => (await this.provider(accountId)).listFolders(),
+    'mail.list': async ({ accountId, query }) => (await this.provider(accountId)).listMessages({ ...query, limit: Math.min(Math.max(query.limit, 1), 100) }),
+    'mail.get': async ({ accountId, folderId, id }) => (await this.provider(accountId)).getMessage(folderId, id),
+    'mail.attachment': async ({ accountId, folderId, id, attachmentId }) => (await this.provider(accountId)).getAttachment(folderId, id, attachmentId),
+    'mail.flag': async ({ accountId, folderId, ids, patch }) => { if (ids.length) await (await this.provider(accountId)).setFlags(folderId, ids, patch); return null; },
+    'mail.move': async ({ accountId, folderId, ids, targetId }) => { if (ids.length) await (await this.provider(accountId)).move(folderId, ids, targetId); return null; },
+    'mail.delete': async ({ accountId, folderId, ids }) => { if (ids.length) await (await this.provider(accountId)).remove(folderId, ids); return null; },
+    'mail.send': async ({ accountId, message, answered, draft }) => {
+      if (!message.to.length && !message.cc.length && !message.bcc.length) throw new MailError('invalid', 'Add at least one recipient');
+      const p = await this.provider(accountId);
+      const res = await p.send(message);
+      // Already sent: housekeeping failures must not look like a failed send.
+      if (answered) await p.setFlags(answered.folderId, [answered.id], { answered: true }).catch(() => {});
+      if (draft) await p.remove(draft.folderId, [draft.id]).catch(() => {});
+      return res;
+    },
+    'mail.saveDraft': async ({ accountId, message, replaces }) => (await this.provider(accountId)).saveDraft(message, replaces),
+
+    'ai.settings': () => this.aiView(),
+    'ai.save': async ({ settings, keys }) => {
+      const before = (await this.store.get()).ai;
+      for (const id of AI_IDS) {
+        const key = keys[id];
+        // Same rule as mail passwords: a saved key is never re-pointed at a new address.
+        if (key === undefined && (before.providers[id].baseUrl ?? '') !== (settings.providers[id].baseUrl ?? '')) await this.vault.delete(aiKey(id));
+        else if (key === '') await this.vault.delete(aiKey(id));
+        else if (key) await this.vault.set(aiKey(id), key.trim());
+      }
+      await this.store.update((c) => {
+        c.ai = { active: settings.active, providers: { anthropic: settings.providers.anthropic, openai: settings.providers.openai, gemini: settings.providers.gemini } };
+      });
+      return this.aiView();
+    },
+    'ai.models': async ({ provider, key, baseUrl }) => {
+      const saved = (await this.store.get()).ai.providers[provider].baseUrl ?? '';
+      const k = key?.trim() || (saved === (baseUrl ?? '') ? await this.vault.get(aiKey(provider)) : null);
+      if (!k) throw new MailError('ai_key', 'Enter the API key first');
+      return listModels({ provider, key: k, baseUrl: baseUrl || undefined });
+    },
+    'ai.run': async ({ streamId, task }) => {
+      const prompt = buildPrompt(task);
+      const ctl = new AbortController();
+      this.streams.set(streamId, ctl);
+      try {
+        const text = await runAi({ ...await this.aiCall(prompt.tier), prompt, signal: ctl.signal, onDelta: (t) => this.emit('ai.delta', { streamId, text: t }) });
+        return { text };
+      } finally { this.streams.delete(streamId); }
+    },
+    'ai.cancel': async ({ streamId }) => { this.streams.get(streamId)?.abort(); return null; },
+    'ai.triage': async ({ items, lang }) => {
+      if (!items.length) return [];
+      const batch = items.slice(0, 60);
+      const writer = (await this.store.get()).ai.active;
+      if (!(await this.vault.get(aiKey(writer))) && (await this.store.get()).decide.active !== 'off') {
+        const call = await this.decideCall();
+        const out: TriageResult[] = [];
+        const queue = [...batch];
+        // Independent small requests; a few at a time stays well inside rate limits.
+        await Promise.all(Array.from({ length: 6 }, async () => {
+          for (let m = queue.shift(); m; m = queue.shift()) {
+            const priority = await decidePriority(call, `From: ${m.from}\nSubject: ${m.subject}\n\n${m.preview}`);
+            if (priority) out.push({ id: m.id, priority, reason: '' });
+          }
+        }));
+        return out;
+      }
+      const prompt = triagePrompt(batch, lang);
+      const text = await runAi({ ...await this.aiCall('fast'), prompt, signal: AbortSignal.timeout(120_000), onDelta: () => {} });
+      const res = parseTriage(text, batch.map((m) => m.id));
+      if (!res.length) throw new MailError('ai', 'The model returned an unreadable answer; try again');
+      return res;
+    },
+  };
+}
+
+const servers = (a: AccountConfig) => JSON.stringify([a.type, a.username, a.imap, a.smtp, a.ews, !!a.allowInvalidCert].map((v) => (v && typeof v === 'object' ? Object.entries(v).filter(([, x]) => x !== undefined).sort() : v ?? null)));
+
+function checkEndpoint(e: ServerEndpoint | undefined, label: string): ServerEndpoint {
+  const host = e?.host.trim() ?? '';
+  if (!/^[\w.:-]+$/.test(host)) throw new MailError('invalid', `${label}: invalid server name`);
+  if (!Number.isInteger(e!.port) || e!.port < 1 || e!.port > 65535) throw new MailError('invalid', `${label}: invalid port`);
+  return { host, port: e!.port, security: e!.security };
+}
+
+function checkAccount(a: AccountConfig): AccountConfig {
+  const email = a.email.trim();
+  if (!/^[^\s@<>]+@[^\s@<>]+$/.test(email)) throw new MailError('invalid', 'Invalid email address');
+  const base = { ...a, email, username: a.username.trim() || email, name: a.name.trim() };
+  if (a.type === 'ews') {
+    if (!a.ews?.url.trim()) throw new MailError('invalid', 'Exchange: enter the server address');
+    return { ...base, ews: { ...a.ews, url: a.ews.url.trim(), domain: a.ews.domain?.trim() || undefined }, imap: undefined, smtp: undefined };
+  }
+  return { ...base, imap: checkEndpoint(a.imap, 'IMAP'), smtp: checkEndpoint(a.smtp, 'SMTP'), ews: undefined };
+}
+
+export type { Rpc };

@@ -1,0 +1,330 @@
+/** Drives the built extension in Chromium with the real native host, against mock mail and AI servers. */
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, test } from 'node:test';
+import { chromium, type BrowserContext, type Page } from 'playwright';
+import { makeRelease, newKey, startDecide, startOAuth, startUpdates } from '../../engine/test/helpers/cloud.ts';
+import { startFakeAi } from '../../engine/test/helpers/fake-ai.ts';
+import { ARABIC, mime, PASS, startImap, startSmtp, USER } from '../../engine/test/helpers/servers.ts';
+
+const shots = process.env.SHOTS;
+let dir: string, ctx: BrowserContext, page: Page, url: string;
+let imap: Awaited<ReturnType<typeof startImap>>, smtp: Awaited<ReturnType<typeof startSmtp>>, ai: Awaited<ReturnType<typeof startFakeAi>>;
+/** Counts what really reaches a server; the browser also reports requests that CSP stopped before they left. */
+const hits: string[] = [];
+const tracker = http.createServer((q, r) => { hits.push(q.url!); r.end(); });
+const problems: string[] = [];
+const TOKEN = 'access-token';
+const signer = newKey();
+let oauth: Awaited<ReturnType<typeof startOAuth>>, decide: Awaited<ReturnType<typeof startDecide>>, updates: Awaited<ReturnType<typeof startUpdates>>, tokenSmtp: Awaited<ReturnType<typeof startSmtp>>;
+const shot = async (name: string) => { if (shots) { await mkdir(shots, { recursive: true }); await page.screenshot({ path: join(shots, `${name}.png`) }); } };
+
+before(async () => {
+  dir = await mkdtemp(join(tmpdir(), 'simail-e2e-'));
+  await new Promise<void>((r) => tracker.listen(0, '127.0.0.1', r));
+  const spy = `http://127.0.0.1:${(tracker.address() as AddressInfo).port}`;
+  const trap = `<style>@import "${spy}/import.css"; p{background:url(${spy}/css.gif)}</style><p background="${spy}/attr.gif">خصومات <img src="${spy}/img.gif" srcset="${spy}/set.gif 2x"></p><link rel=prefetch href="${spy}/link"><iframe src="${spy}/frame"></iframe><form action="${spy}/form"><input></form>`;
+  [imap, smtp, ai] = await Promise.all([
+    startImap([{ raw: mime({ from: 'Offers <news@shop.test>', subject: 'خصومات نهاية العام', date: 'Tue, 22 Dec 2026 07:00:00 +0300' }, trap, 'text/html; charset=utf-8') }], ['UIDPLUS', 'MOVE', 'XOAUTH2', 'SASL-IR'], TOKEN),
+    startSmtp(),
+    startFakeAi((p) => (p.includes('<inbox>') ? '[{"n":1,"priority":"low","reason":"إعلان"},{"n":2,"priority":"urgent","reason":"تقرير مطلوب قبل الخميس"},{"n":3,"priority":"action","reason":"تأكيد موعد الزيارات"}]'
+      : p.includes('<email_thread>') ? 'Dear Sarah,\n\nWe can start next Sunday with 8 patients.\n\nBest regards,' : '- المرسل يطلب تأكيد بدء الزيارات المنزلية لـ 12 مريضًا.\n- الإجراء المطلوب: الرد بالتأكيد.')),
+  ]);
+  [oauth, updates, tokenSmtp, decide] = await Promise.all([startOAuth(USER, TOKEN), startUpdates(), startSmtp(TOKEN), startDecide((name, email) => {
+    const claims = email.includes('المطالبات');
+    return ({ priority: claims ? 'urgent' : 'action', topic: claims ? 'claims' : 'patients', next: claims ? 'task' : 'reply', reply: 0.9, deadline: claims ? 0.95 : 0.1, phishing: 0.02, sensitive: 0.1, label_0: claims ? 0.9 : 0.1 } as Record<string, string | number>)[name] ?? 0;
+  })]);
+  updates.site.manifest = { version: '0.0.1' };
+  await writeFile(join(dir, 'config.json'), JSON.stringify({
+    updateUrl: `${updates.url}/update.json`, updatePublicKey: signer.publicKey, decideUrl: decide.url,
+    oauth: { microsoft: { clientId: '' }, google: { clientId: 'g', endpoints: { authUrl: `${oauth.url}/auth`, tokenUrl: `${oauth.url}/token`, imap: { host: '127.0.0.1', port: imap.port, security: 'none' }, smtp: { host: '127.0.0.1', port: tokenSmtp.port, security: 'none' } } } },
+  }));
+  const profile = join(dir, 'profile');
+  execFileSync(process.execPath, ['scripts/install-host.mjs'], { env: { ...process.env, SI_MAIL_INSTALL_DIR: join(dir, 'app'), SI_MAIL_MANIFEST_DIR: join(profile, 'NativeMessagingHosts') } });
+  const ext = join(dir, 'app/extension');
+  ctx = await chromium.launchPersistentContext(profile, {
+    channel: 'chromium', headless: true, reducedMotion: 'reduce', viewport: { width: 1360, height: 860 },
+    args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
+    env: { ...process.env, SI_MAIL_DATA_DIR: join(dir, 'data'), SI_MAIL_TEST_VAULT: 'memory', SI_MAIL_TEST_CONFIG: join(dir, 'config.json') } as Record<string, string>,
+  });
+  ctx.setDefaultTimeout(8000);
+  url = `chrome-extension://${JSON.parse(await readFile('extension/id.json', 'utf8')).extensionId}/app.html`;
+  // As on a user's machine: Chrome keeps unpacked extensions enabled across reloads only in developer mode.
+  const setup = await ctx.newPage();
+  await setup.goto('chrome://extensions');
+  await setup.evaluate(() => (chrome as any).developerPrivate.updateProfileConfiguration({ inDeveloperMode: true }));
+  await setup.close();
+  page = await ctx.newPage();
+  page.on('pageerror', (e) => problems.push(e.message));
+  page.on('dialog', (d) => void d.accept());
+  await page.goto(url);
+});
+after(async () => { await ctx?.close(); imap.imap.close(); smtp.smtp.close(); tokenSmtp.smtp.close(); for (const x of [ai, oauth, decide, updates]) x.server.close(); tracker.close(); await rm(dir, { recursive: true, force: true }); });
+
+const button = (name: string | RegExp, scope = '') => page.locator(scope || 'body').getByRole('button', { name, exact: typeof name === 'string' });
+
+test('add an IMAP account and see the inbox', async () => {
+  await page.getByRole('radio', { name: 'IMAP / SMTP' }).click();
+  await page.getByLabel('الاسم الظاهر للمستلمين').fill('منى');
+  await page.getByLabel('البريد الإلكتروني').fill(USER);
+  await page.getByLabel('كلمة المرور').fill('wrong');
+  for (const [name, port] of [['الوارد (IMAP)', imap.port], ['الصادر (SMTP)', smtp.port]] as const) {
+    const box = page.locator('.server').filter({ hasText: name });
+    await box.locator('input').first().fill('127.0.0.1');
+    await box.locator('select').selectOption('none');
+    await box.locator('input').nth(1).fill(String(port));
+  }
+  await page.getByLabel('التوقيع').fill('منى أحمد\nFuture Care');
+  await shot('1-account');
+  await button('اختبار وحفظ').click();
+  await page.getByText(/اسم المستخدم أو كلمة المرور غير صحيحة/).waitFor();
+  await page.getByLabel('كلمة المرور').fill(PASS);
+  await button('اختبار وحفظ').click();
+  await button('رجوع للبريد').click();
+  await page.locator('.msg').nth(2).waitFor();
+  assert.equal(await page.locator('.msg').count(), 3);
+});
+
+test('configure AI from the settings screen', async () => {
+  await button('الإعدادات').click();
+  await button('الذكاء الاصطناعي').click();
+  await page.getByText('متقدم').click();
+  await page.getByLabel(/عنوان API/).fill(ai.url);
+  await page.getByLabel(/^مفتاح Claude/).fill('good-key');
+  await button('فحص المفتاح').click();
+  await page.getByText(/المفتاح يعمل/).waitFor();
+  await button('حفظ').click();
+  await page.getByText('حُفظت الإعدادات').waitFor();
+  await shot('2-ai');
+  await button('رجوع للبريد').click();
+});
+
+test('prioritise the inbox', async () => {
+  await page.locator('.msg').nth(2).waitFor();
+  await button(/ترتيب الرسائل|رتّب بالأهمية/).click();
+  await page.locator('.tag.urgent').waitFor();
+  assert.match(await page.locator('.msg').first().innerText(), /المطالبات المرفوضة/);
+  await shot('3-triage');
+  await button(/إلغاء الترتيب/).click();
+  await page.locator('.group', { hasText: 'أقدم' }).or(page.locator('.group')).first().waitFor();
+  await shot('3b-home');
+});
+
+test('open a hostile HTML message safely, summarise it', async () => {
+  await page.locator('.msg', { hasText: 'Updated price list' }).locator('.msg-main').click();
+  const body = page.frameLocator('iframe.mail-body');
+  await body.getByText('home visits').waitFor();
+  assert.equal(await body.locator('script').count(), 0);
+  assert.deepEqual(await body.locator('table').evaluate((t) => [t.getAttribute('dir'), t.getAttribute('width'), t.hasAttribute('onclick')]), ['rtl', '600', false]);
+  assert.equal(await body.getByText('bad').getAttribute('href'), null);
+  await body.locator('img[src^="data:image/png"]').waitFor({ state: 'attached' });
+  await page.getByText('حُجبت الصور الخارجية').waitFor();
+  await button('لخّص').click();
+  await page.locator('.ai-out').getByText('الإجراء المطلوب').waitFor();
+  await shot('4-reader');
+  const [file] = await Promise.all([page.waitForEvent('download'), page.locator('.files button', { hasText: 'prices.pdf' }).click()]);
+  assert.equal(file.suggestedFilename(), 'prices.pdf');
+});
+
+test('trackers get nothing until the user asks for images, in the reader and in the composer', async () => {
+  await page.locator('.msg', { hasText: 'خصومات' }).locator('.msg-main').click();
+  await page.frameLocator('iframe.mail-body').getByText('خصومات').waitFor();
+  await button('إعادة توجيه').click();
+  await page.locator('.quoted iframe').waitFor();
+  await page.waitForTimeout(500);
+  await button('إغلاق', '.composer').click();
+  assert.deepEqual(hits, []);
+  await button('عرض الصور').click();
+  await page.waitForTimeout(500);
+  assert.ok(hits.some((h) => /img|set/.test(h)), 'images load after consent');
+  assert.ok(!hits.some((h) => /import|link|frame|form/.test(h)), hits.join());
+  await page.locator('.msg', { hasText: 'Updated price list' }).locator('.msg-main').click();
+  await page.frameLocator('iframe.mail-body').getByText('home visits').waitFor();
+});
+
+test('AI drafts a reply, the user sends it, the original is marked answered', async () => {
+  await page.locator('#quick-notes').fill('قولها تمام نبدأ الأحد على ٨ مرضى');
+  await button('جهّز الرد').click();
+  await page.locator('.editor').getByText('Best regards,').waitFor();
+  await shot('5-composer');
+  assert.match(await page.locator('.editor').innerText(), /Best regards,[\s\S]*منى أحمد/);
+  assert.match(ai.seen.at(-1)!.body.messages[0].content, /home visits[\s\S]*قولها تمام/);
+  await button('إرسال', '.composer').click();
+  await page.locator('.composer').waitFor({ state: 'detached' });
+  const m = smtp.received.at(-1)!;
+  assert.deepEqual(m.to, ['sarah@partner.test']);
+  assert.match(m.raw, /In-Reply-To: <rich-1@partner\.test>/);
+  assert.match(m.raw, /Content-I[dD]: <logo@x>/);
+  assert.doesNotMatch(m.raw, /data-si-src|<script/);
+  await page.locator('.msg', { hasText: 'Updated price list' }).locator('.lucide-reply').waitFor();
+});
+
+test('sending: typed addresses count, partial ones block, repeated shortcuts send once', async () => {
+  const before = smtp.received.length;
+  await button('رسالة جديدة').click();
+  const c = page.locator('.composer');
+  await c.getByLabel('إلى', { exact: true }).fill('arah@partner.test'); // part of a known contact's address
+  await page.keyboard.press('Enter');
+  await c.getByRole('button', { name: 'نسخة / مخفية' }).click();
+  await c.getByLabel('الموضوع').fill('مرة واحدة');
+  await c.getByLabel('نسخة', { exact: true }).fill('sar');
+  await button('إرسال', '.composer').click();
+  await page.getByText(/غير مكتمل/).waitFor();
+  await c.getByLabel('نسخة', { exact: true }).fill('cc@b.test');
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Control+Enter');
+  await c.waitFor({ state: 'detached' });
+  await page.waitForTimeout(300);
+  assert.equal(smtp.received.length, before + 1);
+  assert.deepEqual(smtp.received.at(-1)!.to, ['arah@partner.test', 'cc@b.test']);
+});
+
+test('a hostile paste cannot load anything', async () => {
+  const before = hits.length;
+  const spy = `http://127.0.0.1:${(tracker.address() as AddressInfo).port}`;
+  await button('رسالة جديدة').click();
+  await page.locator('.editor').click();
+  await page.evaluate((u) => {
+    const d = new DataTransfer();
+    d.setData('text/html', `<p style="color:red;background:u\\72l(${u}/a)">x<img src="${u}/b"><span style="--a:u\\72l(${u}/c);background:var(--a)">y</span></p>`);
+    document.querySelector('.editor')!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: d, bubbles: true, cancelable: true }));
+  }, spy);
+  await page.locator('.editor img').waitFor({ state: 'attached' });
+  await button('حفظ كمسودة', '.composer').click();
+  await page.getByText('حُفظت المسودة').waitFor();
+  assert.equal(hits.length, before);
+  await button('إغلاق', '.composer').click();
+});
+
+test('drafts: save, reopen with content, forward keeps attachments', async () => {
+  await button('رسالة جديدة').click();
+  await page.locator('.composer').getByLabel('إلى', { exact: true }).fill('a@b.test,');
+  await page.locator('.composer').getByLabel('الموضوع').fill('مسودة تجربة');
+  await page.locator('.editor').click();
+  await page.keyboard.type('نص المسودة');
+  await button('إغلاق', '.composer').click();
+  await button('حفظ', '.ask').click();
+  await page.locator('.composer').waitFor({ state: 'detached' });
+  await page.locator('.sidebar .nav', { hasText: 'المسودات' }).click();
+  await page.locator('.msg', { hasText: 'مسودة تجربة' }).locator('.msg-main').click();
+  await page.locator('.editor').getByText('نص المسودة').waitFor();
+  await button('إغلاق', '.composer').click();
+
+  await page.locator('.sidebar .nav', { hasText: 'الوارد' }).click();
+  await page.locator('.msg', { hasText: 'Updated price list' }).locator('.msg-main').click();
+  await button('إعادة توجيه').click();
+  await page.locator('.composer .chip', { hasText: 'prices.pdf' }).waitFor();
+  await button('إغلاق', '.composer').click();
+});
+
+test('new mail appears by itself; delete moves it to trash; UI works in English', async () => {
+  imap.imap.appendMessage('INBOX', [], false, ARABIC);
+  await page.locator('.msg').nth(3).waitFor();
+  await page.locator('.msg').first().locator('.msg-main').click();
+  await button('حذف', '.reader').click();
+  await page.getByText('نُقلت إلى المحذوفات').waitFor();
+  await page.waitForFunction(() => document.querySelectorAll('.msg').length === 3);
+  await button('رسالة جديدة').click();
+  await page.locator('.editor').click();
+  await page.keyboard.type('لا تضيع');
+  await button('الإعدادات').click();
+  await page.getByLabel('المظهر').selectOption('dark');
+  await page.getByLabel('اللغة').selectOption('en');
+  await button('Back to mail').click();
+  assert.match(await page.locator('.editor').innerText(), /لا تضيع/);
+  await button('Close', '.composer').click();
+  await button('Discard').click();
+  assert.equal(await page.evaluate(() => document.documentElement.dir), 'ltr');
+  await page.locator('.msg', { hasText: 'Updated price list' }).locator('.msg-main').click();
+  await page.frameLocator('iframe.mail-body').getByText('home visits').waitFor();
+  await shot('6-english-dark');
+  await page.keyboard.press('Control+K');
+  await page.getByRole('combobox', { name: 'Command or search' }).fill('home care');
+  await shot('8-palette');
+  await page.keyboard.press('Enter');
+  await page.getByRole('heading', { name: 'Home Care' }).waitFor();
+  await button('Collapse sidebar').click();
+  await shot('9-rail-empty');
+  await page.locator('.sidebar .nav[title="Inbox"]').click();
+  await page.setViewportSize({ width: 420, height: 800 });
+  await shot('7-narrow');
+  assert.deepEqual(problems, []);
+});
+
+test('decision model: classifies on open, suggests a step, labels the list', async () => {
+  await page.evaluate(() => chrome.storage.local.get('prefs').then(({ prefs }) => chrome.storage.local.set({ prefs: { ...(prefs as object), lang: 'ar', theme: 'light', rail: false } })));
+  await page.setViewportSize({ width: 1360, height: 860 });
+  await page.reload();
+  await page.locator('.msg').first().waitFor();
+  await button('الإعدادات').click();
+  await button('التصنيف الفوري').click();
+  await page.getByRole('radio', { name: 'Jev (OpenRouter)' }).click();
+  await page.getByLabel(/^مفتاح Jev/).fill('good-key');
+  await button('إضافة علامة').click();
+  await page.getByLabel('اسم العلامة').fill('مطالبات بوبا');
+  await page.getByLabel('متى تنطبق').fill('رسائل المطالبات المرفوضة');
+  await button('حفظ واختبار').click();
+  await page.getByText('الموديل يعمل').waitFor();
+  await shot('10-decide-settings');
+  await button('رجوع للبريد').click();
+  await page.locator('.msg').filter({ hasText: 'المطالبات المرفوضة' }).locator('.msg-main').click();
+  const card = page.locator('.decide');
+  await card.locator('.tag.urgent').waitFor();
+  assert.match(await card.innerText(), /مطالبات تأمين[\s\S]*موعد نهائي[\s\S]*مطالبات بوبا/);
+  await page.locator('.msg .marks').getByText('مطالبات بوبا').waitFor();
+  await shot('11-decision');
+  await button('استخرج المهام').click();
+  await page.locator('.ai-out').waitFor();
+  const sent = decide.seen.length;
+  await page.reload();
+  await page.locator('.msg .marks').getByText('مطالبات بوبا').waitFor();
+  assert.equal(decide.seen.length, sent, 'a known verdict is not paid for twice');
+});
+
+test('sign in with Google on the provider page; Hotmail explains what is missing', async () => {
+  await button('الإعدادات').click();
+  await button('الحسابات').click();
+  await button('إضافة حساب').click();
+  await page.getByRole('radio', { name: 'Hotmail / Outlook' }).click();
+  await page.getByText(/تسجيل التطبيق عند Microsoft/).waitFor();
+  assert.equal(await button(/بحساب Microsoft/).isDisabled(), true);
+  await page.getByRole('radio', { name: 'Gmail' }).click();
+  await shot('12-google');
+  await page.getByLabel('الاسم الظاهر للمستلمين').fill('منى');
+  await button(/بحساب Google/).click();
+  await page.getByText(/Google · /).waitFor();
+  assert.equal(await page.locator('.card.row').count(), 2);
+  await button('رجوع للبريد').click();
+});
+
+test('updates: a notice can wait, a required one blocks, installing brings the app back', async () => {
+  const files: Record<string, Buffer> = { 'engine/engine.mjs': await readFile('dist/engine/engine.mjs') };
+  for (const e of await readdir('dist/extension', { recursive: true, withFileTypes: true })) {
+    if (e.isFile()) { const p = join(e.parentPath, e.name); files[`extension/${p.slice('dist/extension/'.length)}`] = await readFile(p); }
+  }
+  files['extension/manifest.json'] = Buffer.from(JSON.stringify({ ...JSON.parse(files['extension/manifest.json']!.toString()), version: '9.9.9' }));
+  const r = makeRelease('9.9.9', files, signer.key);
+  updates.site.data = r.data;
+  updates.site.manifest = { version: '9.9.9', notes: { ar: ['دعم حسابات Google'] }, package: r.package };
+  await page.reload();
+  await page.locator('.update-bar').getByText('دعم حسابات Google').waitFor();
+  await shot('13-update-notice');
+  await button('لاحقًا').click();
+  assert.equal(await page.locator('.update-bar').count(), 0);
+
+  updates.site.manifest = { ...(updates.site.manifest as object), mandatory: true };
+  await page.reload();
+  await page.getByRole('heading', { name: 'تحديث مطلوب' }).waitFor();
+  assert.equal(await page.locator('.sidebar').count(), 0);
+  await shot('14-update-required');
+  const back = ctx.waitForEvent('page', { timeout: 20_000 });
+  await button('حدّث الآن').click();
+  page = await back;
+  await page.waitForLoadState();
+  assert.equal(await page.evaluate(() => chrome.runtime.getManifest().version), '9.9.9');
+  assert.deepEqual(problems, []);
+});

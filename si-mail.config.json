@@ -1,0 +1,8 @@
+{
+  "updateUrl": "",
+  "updatePublicKey": "",
+  "oauth": {
+    "google": { "clientId": "", "clientSecret": "" },
+    "microsoft": { "clientId": "" }
+  }
+}
