@@ -50,8 +50,8 @@ export function ThreadItem({ accountId, summary: s, mine, onCompose, onMailto, o
   }, [need, open]);
   const files = full?.attachments.filter((a) => !(a.inline && a.contentId && hasCid(full.html ?? '', a.contentId))) ?? [];
   return (
-    <div className={`paper turn ${mine ? 'mine' : ''}`}>
-      <button type="button" className="turn-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+    <div className={`paper convo-item ${mine ? 'mine' : ''}`}>
+      <button type="button" className="convo-head" aria-expanded={open} onClick={() => setOpen(!open)}>
         <Avatar a={s.from} />
         <span className="grow">
           <span className="row"><bdi className="grow ellipsis who-name">{mine ? t(`ردّك إلى ${s.to.map(label).join('، ')}`, `Your reply to ${s.to.map(label).join(', ')}`) : label(s.from)}</bdi>{s.hasAttachments && <Paperclip size={14} className="muted" />}<time>{shortDate(s.date)}</time><ChevronDown size={16} className="muted" /></span>
@@ -60,7 +60,7 @@ export function ThreadItem({ accountId, summary: s, mine, onCompose, onMailto, o
       </button>
       {open && (full ? <>
         <Body key={full.id} accountId={accountId} message={full} onMailto={onMailto} onError={onError} />
-        <div className="row turn-actions">
+        <div className="row convo-actions">
           <Btn icon={Reply} onClick={() => onCompose('reply', full)}>{t('رد', 'Reply')}</Btn>
           <Btn icon={ReplyAll} onClick={() => onCompose('replyAll', full)}>{t('رد على الكل', 'Reply all')}</Btn>
           <Btn icon={Forward} onClick={() => onCompose('forward', full)}>{t('إعادة توجيه', 'Forward')}</Btn>

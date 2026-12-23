@@ -324,11 +324,15 @@ test('organiser: marks on a message are found again, without asking the model', 
 test('conversation: a reply shows the original with its files, and the original can be answered', async () => {
   await page.locator('.sidebar .nav[title="المرسل"]').click();
   await page.locator('.msg').filter({ hasText: 'Updated price list' }).first().locator('.msg-main').click();
-  const older = page.locator('.turn').first();
+  const older = page.locator('.convo-item').first();
   await older.locator('.files').getByText('prices.pdf').waitFor();
-  await older.locator('.turn-head').click();
+  await older.locator('.convo-head').click();
   await older.frameLocator('iframe.mail-body').getByText('home visits').waitFor();
   await shot('20-conversation');
+  // Tests run with motion off, which hides a stray animation: look with it on.
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  assert.equal(await older.evaluate((e) => getComputedStyle(e).animationName), 'none', 'the card stays still');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await older.getByRole('button', { name: 'رد', exact: true }).click();
   await page.locator('.composer').getByText('sarah@partner.test').or(page.locator('.composer .chip[title="sarah@partner.test"]')).first().waitFor();
   await button('إغلاق', '.composer').click();
@@ -336,7 +340,7 @@ test('conversation: a reply shows the original with its files, and the original 
   // From the original, my own reply is in sight and says whom it went to.
   await page.locator('.msg').filter({ hasText: 'Updated price list' }).locator('.msg-main').click();
   await page.locator('.reply-status .done').filter({ hasText: 'رددت على Sarah Al-Qahtani' }).waitFor();
-  await page.locator('.turn.mine').getByText(/ردّك إلى/).waitFor();
+  await page.locator('.convo-item.mine').getByText(/ردّك إلى/).waitFor();
   await shot('21-replied');
 });
 

@@ -478,14 +478,14 @@ a.btn{text-decoration:none}
 .found>.grow{display:grid;min-width:0;gap:2px}
 @media(max-width:760px){.facets{width:130px}}
 .thread-title{margin:0 0 8px;font-size:13px;opacity:.65}
-.paper.turn{margin-bottom:10px}
-.turn-head{display:flex;gap:12px;width:100%;text-align:start}
-.turn-head>.grow{display:grid;min-width:0}
-.turn-head[aria-expanded=true] svg:last-child{rotate:180deg}
-.turn-actions{flex-wrap:wrap;margin-top:10px}
+.paper.convo-item{margin-bottom:10px}
+.convo-head{display:flex;gap:12px;width:100%;text-align:start}
+.convo-head>.grow{display:grid;min-width:0}
+.convo-head[aria-expanded=true] svg:last-child{rotate:180deg}
+.convo-actions{flex-wrap:wrap;margin-top:10px}
 .reply-status{display:grid;gap:4px;margin:0 0 12px;padding:10px 14px;list-style:none;border:1px solid var(--line);border-radius:10px;background:var(--panel);font-size:13px}
 .reply-status li{display:flex;align-items:center;gap:8px}
 .reply-status .done svg{color:var(--green)}
 .reply-status .waiting{color:var(--amber)}
 .reply-status time{opacity:.65}
-.paper.turn.mine{border-inline-start:3px solid var(--accent);background-color:var(--accent-soft)}
+.paper.convo-item.mine{border-inline-start:3px solid var(--accent);background-color:var(--accent-soft)}
