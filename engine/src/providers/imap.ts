@@ -101,15 +101,32 @@ export class ImapProvider implements MailProvider {
     return (await this.listFolders()).find((f) => f.role === role)?.id;
   }
 
+  async findByMessageId(folderId: string, messageId: string): Promise<string | undefined> {
+    return this.inFolder(folderId, async (c) => {
+      const uid = ((await c.search({ header: { 'message-id': messageId } }, { uid: true })) || []).at(-1);
+      return uid === undefined ? undefined : String(uid);
+    });
+  }
+
+  async findReplies(folderId: string, messageId: string): Promise<string[]> {
+    return this.inFolder(folderId, async (c) => ((await c.search({ or: [{ header: { 'in-reply-to': messageId } }, { header: { references: messageId } }] }, { uid: true })) || []).slice(-10).map(String));
+  }
+
   async listMessages(q: ListQuery): Promise<MessagePage> {
     return this.inFolder(q.folderId, async (c) => {
       const criteria: SearchObject = {};
       if (q.unreadOnly) criteria.seen = false;
       if (q.flaggedOnly) criteria.flagged = true;
-      const term = q.search?.trim();
-      if (term) criteria.or = [{ subject: term }, { from: term }, { to: term }, { body: term }];
-      if (!Object.keys(criteria).length) criteria.all = true;
-      const found = (await c.search(criteria, { uid: true })) || [];
+      // Each word must appear somewhere, in any order. A search holds one OR, so words are searched one by one.
+      const words = [...(q.search ?? '').matchAll(/"([^"]+)"|([^\s"]+)/g)].map((m) => (m[1] ?? m[2])!).slice(0, 6);
+      if (!words.length && !Object.keys(criteria).length) criteria.all = true;
+      let found: number[] = [];
+      for (const [i, term] of (words.length ? words : [undefined]).entries()) {
+        const hits: number[] = (await c.search(term ? { ...criteria, or: [{ subject: term }, { from: term }, { to: term }, { body: term }] } : criteria, { uid: true })) || [];
+        const keep = new Set(hits);
+        found = i ? found.filter((u) => keep.has(u)) : hits;
+        if (!found.length) break;
+      }
       const before = q.cursor ? Number(q.cursor) : Infinity;
       const uids = found.filter((u) => u < before).sort((a, b) => b - a);
       const page = uids.slice(0, q.limit);
@@ -371,7 +388,7 @@ function toSummary(m: FetchMessageObject, folderId: string, preview: string): Me
   const env = m.envelope;
   const date = [env?.date, m.internalDate, 0].map((d) => new Date(d ?? NaN)).find((d) => !Number.isNaN(+d))!;
   return {
-    id: String(m.uid), folderId, subject: env?.subject ?? '',
+    id: String(m.uid), folderId, ...(env?.messageId ? { messageId: env.messageId } : {}), subject: env?.subject ?? '',
     from: addrs(env?.from)[0] ?? { name: '', address: '' }, to: addrs(env?.to),
     date: date.toISOString(), preview,
     seen: !!m.flags?.has('\\Seen'), flagged: !!m.flags?.has('\\Flagged'), answered: !!m.flags?.has('\\Answered'),

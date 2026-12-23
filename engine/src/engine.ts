@@ -2,16 +2,19 @@ import { randomUUID } from 'node:crypto';
 import { platform } from 'node:os';
 import { join } from 'node:path';
 import type {
-  AccountConfig, AiProviderId, AiSettingsView, DecideProviderId, DecideView, EngineEvents, OAuthId, Rpc, RpcMethod, RpcParams, RpcResult, ServerEndpoint, TriageResult,
+  AccountConfig, AiProviderId, AiSettingsView, DecideProviderId, DecideView, EngineEvents, Folder, MailRecord, MessageFull, MessageSummary, OAuthId, Rpc, RpcMethod, RpcParams, RpcResult, ServerEndpoint, SmartQuery, TriageResult,
 } from '../../shared/types.ts';
+import { normalize, recordKey } from '../../shared/search.ts';
 import { decide, decidePriority, decisionModels, type DecideConnection } from './ai/decide.ts';
-import { buildPrompt, parseTriage, triagePrompt } from './ai/prompts.ts';
+import { buildPrompt, classifyPrompt, parseDecision, parseSmartQuery, parseTriage, queryPrompt, triagePrompt, type Prompt } from './ai/prompts.ts';
 import { listModels, runAi, type AiConnection } from './ai/providers.ts';
 import { appConfig, VERSION, type AppConfig } from './config.ts';
 import { MailError } from './errors.ts';
 import { beginSignIn, TokenSource, type SignInFlow } from './oauth.ts';
 import { EwsProvider } from './providers/ews.ts';
 import { ImapProvider, type Secret } from './providers/imap.ts';
+import { Records } from './records.ts';
+import { findThread } from './thread.ts';
 import type { MailProvider } from './providers/provider.ts';
 import type { Store, Vault } from './store.ts';
 import { extensionVersion, Updater } from './update.ts';
@@ -19,6 +22,8 @@ import { extensionVersion, Updater } from './update.ts';
 const FIRST_UPDATE_CHECK_MS = 5_000;
 const UPDATE_CHECK_MS = 3_600_000;
 const FILES_CHECK_MS = 15_000;
+/** Messages examined per classify call and per automatic pass */
+const CLASSIFY_PAGE = 10;
 const AI_IDS: AiProviderId[] = ['anthropic', 'openai', 'gemini', 'deepseek'];
 const pwKey = (id: string) => `account:${id}`;
 const aiKey = (id: AiProviderId) => `ai:${id}`;
@@ -40,6 +45,9 @@ export class Engine {
   private emit: Emit;
   private providers = new Map<string, Promise<MailProvider>>();
   private streams = new Map<string, AbortController>();
+  private records: Records;
+  private folders = new Map<string, Folder[]>();
+  private sorting = new Set<string>();
 
   private flows = new Map<string, SignInFlow & { provider: OAuthId }>();
   private config: AppConfig;
@@ -54,6 +62,7 @@ export class Engine {
     this.base = base;
     this.updater = new Updater(config, base);
     this.store = store;
+    this.records = new Records(store.dir);
     this.vault = vault;
     this.emit = emit;
   }
@@ -104,7 +113,7 @@ export class Engine {
         const account = (await this.store.get()).accounts.find((a) => a.id === accountId);
         if (!account) throw new MailError('not_found', 'Account not found');
         const provider = createProvider(account, await this.secret(account));
-        provider.watch((n) => this.emit('mail.new', { accountId, ...n }));
+        provider.watch((n) => { this.emit('mail.new', { accountId, ...n }); void this.autoClassify(accountId); });
         return provider;
       })();
       this.providers.set(accountId, p);
@@ -155,6 +164,66 @@ export class Engine {
     await this.drop(a.id);
     void this.provider(a.id).catch(() => {});
     return a;
+  }
+
+  private async listFolders(accountId: string): Promise<Folder[]> {
+    const list = await (await this.provider(accountId)).listFolders();
+    this.folders.set(accountId, list);
+    return list;
+  }
+
+  private async role(accountId: string, folderId: string) {
+    return (this.folders.get(accountId) ?? await this.listFolders(accountId)).find((f) => f.id === folderId)?.role;
+  }
+
+  /** Adds listed messages to the local index. Drafts keep changing and thrown-away mail is not worth finding. */
+  private async remember(accountId: string, list: MessageSummary[], folderId: string): Promise<Record<string, MailRecord>> {
+    const role = await this.role(accountId, folderId);
+    return this.records.see(accountId, list, role !== 'drafts' && role !== 'trash' && role !== 'junk');
+  }
+
+  /** A short one-off question to the writing model. */
+  private async answer(prompt: Prompt): Promise<string> {
+    return runAi({ ...await this.aiCall(prompt.tier), prompt, signal: AbortSignal.timeout(60_000), onDelta: () => {} });
+  }
+
+  /** The decision model when one is set up, otherwise the writing model. */
+  private async verdict(email: string) {
+    const { decide: d } = await this.store.get();
+    if (d.active !== 'off') return decide(await this.decideCall(), email, d.labels);
+    const res = parseDecision(await this.answer(classifyPrompt(email, d.labels)), d.labels);
+    if (!res) throw new MailError('ai', 'The model returned an unreadable answer; try again');
+    return res;
+  }
+
+  private async classify(accountId: string, list: MessageSummary[]): Promise<number> {
+    const p = await this.provider(accountId);
+    const known = (await this.records.read()).items;
+    let n = 0;
+    // One at a time: it stays inside rate limits and stops at the first refusal.
+    for (const m of list) {
+      const full = await p.getMessage(m.folderId, m.id);
+      const found = { ...m, messageId: m.messageId ?? full.messageId };
+      if (known[recordKey(accountId, found)]?.decision) continue;
+      await this.records.update(accountId, found, { decision: await this.verdict(emailText(full)) });
+      n++;
+    }
+    return n;
+  }
+
+  /** New inbox mail, only after the owner switched it on and only mail that arrived since. */
+  private async autoClassify(accountId: string): Promise<void> {
+    if (this.sorting.has(accountId)) return;
+    this.sorting.add(accountId);
+    try {
+      const { auto, autoSince, items } = await this.records.read();
+      if (!auto) return;
+      const inbox = (await this.listFolders(accountId)).find((f) => f.role === 'inbox');
+      if (!inbox) return;
+      const page = await (await this.provider(accountId)).listMessages({ folderId: inbox.id, limit: CLASSIFY_PAGE });
+      const todo = page.items.filter((m) => (!autoSince || m.date >= autoSince) && !items[recordKey(accountId, m)]?.decision);
+      if (todo.length && await this.classify(accountId, todo)) this.emit('records.changed', { accountId });
+    } catch { /* offline or no key: the next message or app start tries again */ } finally { this.sorting.delete(accountId); }
   }
 
   private async aiView(): Promise<AiSettingsView> {
@@ -224,6 +293,7 @@ export class Engine {
       await this.drop(id);
       await this.store.update((c) => { c.accounts = c.accounts.filter((a) => a.id !== id); });
       await this.vault.delete(pwKey(id));
+      await this.records.forget(id);
       return null;
     },
 
@@ -268,13 +338,76 @@ export class Engine {
       return this.decideView();
     },
     'decide.models': async ({ provider }) => decisionModels(provider, await this.decideSecret(provider), this.config.decideUrl),
-    'decide.email': async ({ email }) => decide(await this.decideCall(), email, (await this.store.get()).decide.labels),
+    'decide.email': ({ email }) => this.verdict(email),
+
+    'records.list': async ({ accountId }) => {
+      const { auto, items } = await this.records.read();
+      // Catches up with mail that arrived while nothing was connected.
+      if (auto) void this.autoClassify(accountId);
+      return { auto, records: Object.values(items).filter((r) => r.accountId === accountId) };
+    },
+    'records.update': ({ accountId, message, patch }) => this.records.update(accountId, message, patch),
+    'records.auto': async ({ on }) => {
+      await this.records.setAuto(on);
+      return null;
+    },
+    'records.classify': async ({ accountId, folderId, cursor }) => {
+      const page = await (await this.provider(accountId)).listMessages({ folderId, cursor, limit: CLASSIFY_PAGE });
+      await this.remember(accountId, page.items, folderId);
+      return { classified: await this.classify(accountId, page.items), checked: page.items.length, cursor: page.nextCursor };
+    },
+    'records.locate': async ({ accountId, key }) => {
+      const r = (await this.records.read()).items[key];
+      if (!r || r.accountId !== accountId) throw new MailError('not_found', 'Not found');
+      const p = await this.provider(accountId);
+      const same = (messageId?: string) => !r.messageId || messageId === r.messageId;
+      try { if (same((await p.getMessage(r.folderId, r.id)).messageId)) return { folderId: r.folderId, id: r.id }; } catch (e) { if ((e as MailError).code === 'network') throw e; }
+      // It moved: ask each folder for that Message-ID.
+      if (r.messageId) for (const f of await this.listFolders(accountId)) {
+        const id = await p.findByMessageId(f.id, r.messageId);
+        if (id) { await this.records.move(key, f.id, id); return { folderId: f.id, id }; }
+      }
+      throw new MailError('not_found', 'The message is no longer there');
+    },
+    'records.ask': async ({ accountId, question }) => {
+      const { items } = await this.records.read();
+      const tags = [...new Set(Object.values(items).filter((r) => r.accountId === accountId).flatMap((r) => r.tags))];
+      const q = parseSmartQuery(await this.answer(queryPrompt(question, new Date().toISOString().slice(0, 10), tags)));
+      if (!q) throw new MailError('ai', 'The model returned an unreadable answer; try again');
+      return q;
+    },
 
     'update.check': () => this.updater.check(),
     'update.install': () => this.updater.install(),
 
-    'mail.folders': async ({ accountId }) => (await this.provider(accountId)).listFolders(),
-    'mail.list': async ({ accountId, query }) => (await this.provider(accountId)).listMessages({ ...query, limit: Math.min(Math.max(query.limit, 1), 100) }),
+    'mail.folders': ({ accountId }) => this.listFolders(accountId),
+    'mail.list': async ({ accountId, query }) => {
+      const page = await (await this.provider(accountId)).listMessages({ ...query, limit: Math.min(Math.max(query.limit, 1), 100) });
+      // The index is an extra: it must never keep mail from showing.
+      const records = await this.remember(accountId, page.items, query.folderId).catch(() => undefined);
+      return { ...page, records };
+    },
+    'mail.thread': async ({ accountId, folderId, id }) => {
+      const p = await this.provider(accountId);
+      const me = (await this.store.get()).accounts.find((a) => a.id === accountId)!.email;
+      return findThread(p, await this.listFolders(accountId), await p.getMessage(folderId, id), me);
+    },
+    'mail.searchAll': async ({ accountId, query }) => {
+      const p = await this.provider(accountId);
+      const folders = (await this.listFolders(accountId)).filter((f) => f.role !== 'drafts' && f.role !== 'trash' && f.role !== 'junk').slice(0, 30);
+      const found = new Map<string, MessageSummary>();
+      const records: Record<string, MailRecord> = {};
+      for (const search of serverSearches(query)) {
+        for (const f of folders) {
+          const items = (await p.listMessages({ folderId: f.id, limit: 30, search })).items
+            .filter((m) => (!query.after || m.date.slice(0, 10) >= query.after) && (!query.before || m.date.slice(0, 10) <= query.before))
+            .filter((m) => !query.from || normalize(`${m.from.name} ${m.from.address}`).includes(normalize(query.from)));
+          Object.assign(records, Object.fromEntries(Object.values(await this.remember(accountId, items, f.id)).map((r) => [r.key, r])));
+          for (const m of items) found.set(recordKey(accountId, m), m);
+        }
+      }
+      return { items: [...found.values()].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 100), records };
+    },
     'mail.get': async ({ accountId, folderId, id }) => (await this.provider(accountId)).getMessage(folderId, id),
     'mail.attachment': async ({ accountId, folderId, id, attachmentId }) => (await this.provider(accountId)).getAttachment(folderId, id, attachmentId),
     'mail.flag': async ({ accountId, folderId, ids, patch }) => { if (ids.length) await (await this.provider(accountId)).setFlags(folderId, ids, patch); return null; },
@@ -346,6 +479,19 @@ export class Engine {
       return res;
     },
   };
+}
+
+/** Servers match exact words only, so the synonyms become a few searches: first wording, second, third. */
+function serverSearches(q: SmartQuery): string[] {
+  const quote = (w: string) => `"${w.replace(/"/g, ' ')}"`;
+  const out = [0, 1, 2].map((i) => q.groups.map((g) => quote(g[i] ?? g[0]!)).join(' ') || (q.from ? quote(q.from) : ''));
+  return [...new Set(out.filter(Boolean))];
+}
+
+function emailText(m: MessageFull): string {
+  const who = (a: { name: string; address: string }) => (a.name ? `${a.name} <${a.address}>` : a.address);
+  const body = m.text?.trim() || (m.html ?? '').replace(/<(style|script)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ');
+  return `From: ${who(m.from)}\nTo: ${m.to.map(who).join(', ')}\nDate: ${m.date}\nSubject: ${m.subject}\n\n${body.slice(0, 20_000)}`;
 }
 
 const servers = (a: AccountConfig) => JSON.stringify([a.type, a.username, a.imap, a.smtp, a.ews, !!a.allowInvalidCert].map((v) => (v && typeof v === 'object' ? Object.entries(v).filter(([, x]) => x !== undefined).sort() : v ?? null)));

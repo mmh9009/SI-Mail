@@ -297,6 +297,49 @@ test('decision model: classifies on open, suggests a step, labels the list', asy
   assert.equal(decide.seen.length, sent, 'a known verdict is not paid for twice');
 });
 
+test('organiser: marks on a message are found again, without asking the model', async () => {
+  await page.locator('.msg').filter({ hasText: 'المطالبات المرفوضة' }).locator('.msg-main').click();
+  const bar = page.locator('.tagbar');
+  await bar.getByRole('button', { name: 'شغال عليه' }).click();
+  await bar.getByLabel('علامة جديدة').fill('متابعة مهمة');
+  await page.keyboard.press('Enter');
+  await bar.getByLabel('أتابعها مع').fill('سارة');
+  await page.keyboard.press('Enter');
+  await page.locator('.msg .marks').getByText('متابعة مهمة').waitFor();
+  await shot('18-tagbar');
+  const sent = decide.seen.length;
+  await page.locator('.sidebar .organize').click();
+  const org = page.locator('.organizer');
+  await org.locator('.found').first().waitFor();
+  await org.locator('.facets').getByRole('button', { name: /شغال عليه/ }).click();
+  assert.equal(await org.locator('.found').count(), 1);
+  await org.getByLabel('بحث ذكي').fill('مطالبات مرفوضه');
+  assert.equal(await org.locator('.found').count(), 1, 'another spelling of the same words');
+  await shot('19-organizer');
+  assert.equal(decide.seen.length, sent);
+  await org.locator('.found').click();
+  await page.locator('.tagbar [aria-pressed=true]').getByText('شغال عليه').waitFor();
+});
+
+test('conversation: a reply shows the original with its files, and the original can be answered', async () => {
+  await page.locator('.sidebar .nav[title="المرسل"]').click();
+  await page.locator('.msg').filter({ hasText: 'Updated price list' }).first().locator('.msg-main').click();
+  const older = page.locator('.turn').first();
+  await older.locator('.files').getByText('prices.pdf').waitFor();
+  await older.locator('.turn-head').click();
+  await older.frameLocator('iframe.mail-body').getByText('home visits').waitFor();
+  await shot('20-conversation');
+  await older.getByRole('button', { name: 'رد', exact: true }).click();
+  await page.locator('.composer').getByText('sarah@partner.test').or(page.locator('.composer .chip[title="sarah@partner.test"]')).first().waitFor();
+  await button('إغلاق', '.composer').click();
+  await page.locator('.sidebar .nav[title="الوارد"]').click();
+  // From the original, my own reply is in sight and says whom it went to.
+  await page.locator('.msg').filter({ hasText: 'Updated price list' }).locator('.msg-main').click();
+  await page.locator('.reply-status .done').filter({ hasText: 'رددت على Sarah Al-Qahtani' }).waitFor();
+  await page.locator('.turn.mine').getByText(/ردّك إلى/).waitFor();
+  await shot('21-replied');
+});
+
 test('sign in with Google on the provider page; Hotmail explains what is missing', async () => {
   await button('الإعدادات').click();
   await button('الحسابات').click();

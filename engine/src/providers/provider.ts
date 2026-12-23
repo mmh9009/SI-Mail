@@ -9,6 +9,10 @@ export interface MailProvider {
   listFolders(): Promise<Folder[]>;
   /** Newest first. */
   listMessages(q: ListQuery): Promise<MessagePage>;
+  /** Where this folder holds the message with that Message-ID, if it does */
+  findByMessageId(folderId: string, messageId: string): Promise<string | undefined>;
+  /** Messages of this folder that answer the one with that Message-ID */
+  findReplies(folderId: string, messageId: string): Promise<string[]>;
   /** Must NOT mark the message as read. */
   getMessage(folderId: string, id: string): Promise<MessageFull>;
   getAttachment(folderId: string, id: string, attachmentId: string): Promise<AttachmentData>;

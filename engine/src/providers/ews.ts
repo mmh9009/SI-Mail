@@ -546,6 +546,22 @@ export class EwsProvider implements MailProvider {
     return this.transport.call('GetItem', `<m:GetItem>${shape('ItemShape', props, extra)}${itemIds(ids)}</m:GetItem>`);
   }
 
+  async findByMessageId(folderId: string, messageId: string): Promise<string | undefined> {
+    const [response] = await this.transport.call('FindItem', `<m:FindItem Traversal="Shallow">${shape('ItemShape', field('item:Subject'))}`
+      + '<m:IndexedPageItemView MaxEntriesReturned="1" Offset="0" BasePoint="Beginning"/>'
+      + `<m:Restriction>${isEqualTo(field('message:InternetMessageId'), esc(messageId))}</m:Restriction>`
+      + `<m:ParentFolderIds>${folderRef(folderId)}</m:ParentFolderIds></m:FindItem>`);
+    return ok(response).at('RootFolder')?.at('Items')?.children[0]?.at('ItemId')?.attrs.Id;
+  }
+
+  async findReplies(folderId: string, messageId: string): Promise<string[]> {
+    const [response] = await this.transport.call('FindItem', `<m:FindItem Traversal="Shallow">${shape('ItemShape', field('item:Subject'))}`
+      + '<m:IndexedPageItemView MaxEntriesReturned="10" Offset="0" BasePoint="Beginning"/>'
+      + `<m:Restriction>${isEqualTo(field('item:InReplyTo'), esc(messageId))}</m:Restriction>`
+      + `<m:ParentFolderIds>${folderRef(folderId)}</m:ParentFolderIds></m:FindItem>`);
+    return (ok(response).at('RootFolder')?.at('Items')?.children ?? []).flatMap((i) => i.at('ItemId')?.attrs.Id ?? []);
+  }
+
   async listMessages(q: ListQuery): Promise<MessagePage> {
     if (q.cursor && !/^\d{1,9}$/.test(q.cursor)) throw new MailError('invalid', 'Invalid page cursor');
     const limit = Math.min(Math.max(1, Math.trunc(q.limit) || 1), MAX_PAGE);
@@ -562,7 +578,7 @@ export class EwsProvider implements MailProvider {
     if (!list.length) return;
     let responses: XmlNode[];
     try {
-      responses = await this.getItems(list.map((m) => m.id), field('message:From') + field('message:ToRecipients') + extended(PR_FROM_SMTP, 'String'));
+      responses = await this.getItems(list.map((m) => m.id), field('message:From') + field('message:ToRecipients') + field('message:InternetMessageId') + extended(PR_FROM_SMTP, 'String'));
     } catch { return; }
     // Responses come back in request order.
     list.forEach((target, i) => {
@@ -572,6 +588,8 @@ export class EwsProvider implements MailProvider {
       if (item.at('From')) target.from = this.sender(item);
       const to = addresses(item, 'ToRecipients');
       if (to.length) target.to = to;
+      const messageId = item.value('InternetMessageId').trim();
+      if (messageId) target.messageId = messageId;
     });
   }
 

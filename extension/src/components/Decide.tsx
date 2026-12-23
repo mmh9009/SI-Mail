@@ -1,9 +1,10 @@
 import { Archive, CalendarCheck, CalendarClock, Check, HeartPulse, ListChecks, Plus, RefreshCw, Reply, ShieldAlert, Tag, ThumbsDown, ThumbsUp, Trash2, Zap } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { DecideProviderId, DecideView, Decision, MessageFull } from '../../../shared/types.ts';
-import { decisionFor, nextNames, priorityNames, rememberDecision, topicNames } from '../decisions.ts';
+import { nextNames, priorityNames, topicNames } from '../decisions.ts';
 import { t } from '../i18n.ts';
 import { emailForAi } from '../mail.ts';
+import { recordFor, saveRecord, useRecords } from '../records.ts';
 import { errorText, rpc } from '../rpc.ts';
 import { Btn, Field, Spinner } from './ui.tsx';
 
@@ -12,18 +13,20 @@ const SETTLE_MS = 500;
 
 interface CardProps {
   accountId: string; m: MessageFull; auto: boolean;
-  onDecision: () => void; onReply: (notes: string) => void; onTasks: () => void; onArchive?: () => void; onJunk?: () => void;
+  onReply: (notes: string) => void; onTasks: () => void; onArchive?: () => void; onJunk?: () => void;
 }
-export function DecisionCard({ accountId, m, auto, onDecision, onReply, onTasks, onArchive, onJunk }: CardProps) {
-  const [d, setD] = useState<Decision | undefined>(() => decisionFor(accountId, m.folderId, m.id));
+export function DecisionCard({ accountId, m, auto, onReply, onTasks, onArchive, onJunk }: CardProps) {
+  useRecords();
+  const stored = recordFor(accountId, m)?.decision;
+  const [fresh, setD] = useState<Decision>();
+  const d = fresh ?? stored;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const run = async (live: () => boolean = () => true) => {
     setBusy(true); setError('');
     try {
       const x = await rpc('decide.email', { email: emailForAi(m) });
-      rememberDecision(accountId, m.folderId, m.id, x);
-      onDecision();
+      await saveRecord(accountId, m, { decision: x });
       if (live()) setD(x);
     } catch (e) { if (live()) setError(errorText(e)); }
     if (live()) setBusy(false);

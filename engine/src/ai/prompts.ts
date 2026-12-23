@@ -1,4 +1,4 @@
-import type { AiLang, AiTask, Tone, TriageResult } from '../../../shared/types.ts';
+import type { AiLang, AiTask, Decision, MailLabel, SmartQuery, Tone, TriageResult } from '../../../shared/types.ts';
 
 export interface Prompt { system: string; user: string; tier: 'fast' | 'smart' }
 
@@ -103,4 +103,62 @@ export function parseTriage(text: string, ids: string[]): TriageResult[] {
     if (id && PRIORITIES.has(String(r.priority))) out.set(id, { id, priority: r.priority as TriageResult['priority'], reason: String(r.reason ?? '').slice(0, 120) });
   }
   return [...out.values()];
+}
+
+const TOPIC_IDS = ['finance', 'claims', 'patients', 'meeting', 'hr', 'it', 'legal', 'sales', 'marketing', 'notice', 'other'];
+const NEXT_IDS = ['reply', 'approve', 'task', 'schedule', 'read', 'archive', 'junk'];
+const STATUS_IDS = ['todo', 'doing', 'waiting', 'done'];
+
+/** For owners without a decision model: the writing model answers the same questions. */
+export function classifyPrompt(email: string, labels: MailLabel[]): Prompt {
+  const own = labels.map((l) => `- ${JSON.stringify(l.name)}${l.when ? `: ${l.when}` : ''}`).join('\n');
+  return {
+    tier: 'fast',
+    system: `You classify email for a professional at a Saudi healthcare company. ${UNTRUSTED}`,
+    user: `Reply with only one JSON object:
+{"priority": "urgent|action|info|low", "topic": "${TOPIC_IDS.join('|')}", "next": "${NEXT_IDS.join('|')}", "needsReply": true|false, "deadline": true|false, "phishing": true|false, "sensitive": true|false, "labels": []}
+urgent = needs attention today; action = a reply or task is expected later; info = worth reading; low = newsletter or automated.
+deadline = a due date is stated. sensitive = medical or personal details of an identifiable patient.
+${own ? `"labels" holds the names of those that fit:\n${own}` : '"labels" stays empty.'}
+
+${wrap('email', email)}`,
+  };
+}
+
+const json = (text: string): Record<string, unknown> | undefined => {
+  try { const x: unknown = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)); return x && typeof x === 'object' ? x as Record<string, unknown> : undefined; } catch { return undefined; }
+};
+const one = <T extends string>(v: unknown, known: Iterable<string>): T | undefined => (typeof v === 'string' && [...known].includes(v) ? v as T : undefined);
+
+export function parseDecision(text: string, labels: MailLabel[]): Decision | undefined {
+  const r = json(text);
+  if (!r) return undefined;
+  const d: Decision = {
+    priority: one(r.priority, PRIORITIES), topic: one(r.topic, TOPIC_IDS), next: one(r.next, NEXT_IDS),
+    needsReply: r.needsReply === true, deadline: r.deadline === true, phishing: r.phishing === true, sensitive: r.sensitive === true,
+    labels: labels.map((l) => l.name).filter((n) => Array.isArray(r.labels) && r.labels.includes(n)),
+  };
+  return d.priority || d.topic ? d : undefined;
+}
+
+export function queryPrompt(question: string, today: string, tags: string[]): Prompt {
+  return {
+    tier: 'fast',
+    system: 'You turn a request to find email into search filters. The request may be colloquial Arabic, English or both.',
+    user: `Today is ${today}. Reply with only one JSON object; leave out what the request does not ask for:
+{"groups": [["word","synonym","the same in the other language"]], "from": "sender name", "tag": "", "topic": "${TOPIC_IDS.join('|')}", "priority": "urgent|action|info|low", "status": "todo|doing|waiting|done", "after": "YYYY-MM-DD", "before": "YYYY-MM-DD"}
+"groups" are the things the mail must mention: one group each, at most 4, the likeliest wording first, Arabic and English variants together. Do not put dates, the sender or words like "email" in them.
+The owner's tags: ${JSON.stringify(tags.slice(0, 50))}
+
+Request: ${question.slice(0, 500)}`,
+  };
+}
+
+export function parseSmartQuery(text: string): SmartQuery | undefined {
+  const r = json(text);
+  if (!r) return undefined;
+  const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 80) : undefined);
+  const date = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
+  const groups = (Array.isArray(r.groups) ? r.groups : []).map((g) => (Array.isArray(g) ? g : [g]).map(str).filter((w): w is string => !!w).slice(0, 6)).filter((g) => g.length).slice(0, 4);
+  return { groups, from: str(r.from), tag: str(r.tag), topic: one(r.topic, TOPIC_IDS), priority: one(r.priority, PRIORITIES), status: one(r.status, STATUS_IDS), after: date(r.after), before: date(r.before) };
 }

@@ -1,21 +1,23 @@
 import {
-  Archive, Bot, CircleAlert, CircleCheck, Download, FileText, Flag, Folder as FolderIcon, FolderInput, Inbox, Mail, MailOpen, Menu as MenuIcon, Moon, PanelRightClose, Paperclip, Pencil, RefreshCw, Reply, Search, Send, Settings as Gear, ShieldAlert, ArrowUpDown, Sun, Trash2, UserPlus, Zap,
+  Archive, Bot, Tags, CircleAlert, CircleCheck, Download, FileText, Flag, Folder as FolderIcon, FolderInput, Inbox, Mail, MailOpen, Menu as MenuIcon, Moon, PanelRightClose, Paperclip, Pencil, RefreshCw, Reply, Search, Send, Settings as Gear, ShieldAlert, ArrowUpDown, Sun, Trash2, UserPlus, Zap,
   type LucideIcon,
 } from 'lucide-react';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
-import { HOST_NAME, type AccountConfig, type DecideView, type Decision, type FlagPatch, type Folder, type FolderRole, type MessageFull, type MessageSummary, type TriagePriority, type TriageResult } from '../../shared/types.ts';
+import { HOST_NAME, type AccountConfig, type DecideView, type FlagPatch, type Folder, type FolderRole, type MailRecord, type MessageFull, type MessageSummary, type TriagePriority, type TicketStatus, type TriageResult } from '../../shared/types.ts';
 import { SentFlight } from './components/Art.tsx';
 import { Composer, type ComposeStart } from './components/Composer.tsx';
 import { Home } from './components/Home.tsx';
+import { Organizer, RecordMarks } from './components/Organizer.tsx';
 import { Palette, type Command } from './components/Palette.tsx';
 import { folderName, Reader, type AiReply } from './components/Reader.tsx';
 import { Settings, type SettingsTab } from './components/Settings.tsx';
 import { UpdateBanner, UpdateGate, UpdateNews, useIdleReport, useUpdate } from './components/Update.tsx';
 import { Avatar, Btn, Empty, Menu, Skeleton, Spinner } from './components/ui.tsx';
 import { remember } from './contacts.ts';
-import { decisionFor, priorityNames } from './decisions.ts';
+import { priorityNames } from './decisions.ts';
 import { isDark, prefs, savePrefs, shortDate, t } from './i18n.ts';
 import { label, type ComposeMode } from './mail.ts';
+import { loadRecords, recordFor, saveRecord, statusNames, takeRecords, useRecords } from './records.ts';
 import { errorText, on, rpc, type RpcError } from './rpc.ts';
 
 const ICONS: Record<FolderRole, LucideIcon> = { inbox: Inbox, sent: Send, drafts: FileText, trash: Trash2, junk: ShieldAlert, archive: Archive };
@@ -35,7 +37,7 @@ export function App({ onPrefs, resume }: { onPrefs: () => void; resume?: View })
   const reopenId = useRef(resume?.openId);
   /** Without a folder: wherever the user left that account. */
   const go = useCallback((accountId: string, folderId?: string) => {
-    setSettings(null); setNav(false); setActive(accountId);
+    setSettings(null); setNav(false); setOrganizing(false); setActive(accountId);
     if (folderId) setLastFolder((l) => ({ ...l, [accountId]: folderId }));
     if (prefs.account !== accountId) void savePrefs({ account: accountId });
   }, []);
@@ -43,6 +45,7 @@ export function App({ onPrefs, resume }: { onPrefs: () => void; resume?: View })
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
   const [compose, setCompose] = useState<(ComposeStart & { key: number }) | null>(null);
   const [nav, setNav] = useState(false);
+  const [organizing, setOrganizing] = useState(false);
   const [palette, setPalette] = useState(false);
   const [decide, setDecide] = useState<DecideView | null>(null);
   const update = useUpdate();
@@ -75,6 +78,9 @@ export function App({ onPrefs, resume }: { onPrefs: () => void; resume?: View })
   }, [loadFolders]);
   useEffect(() => { void loadAccounts(); }, [loadAccounts]);
   useEffect(() => on('mail.new', (n) => void loadFolders(n.accountId)), [loadFolders]);
+  useEffect(() => on('records.changed', (n) => void loadRecords(n.accountId).catch(() => {})), []);
+  const shownAccount = (accounts?.find((a) => a.id === active) ?? accounts?.[0])?.id;
+  useEffect(() => { if (shownAccount) void loadRecords(shownAccount).catch(() => {}); }, [shownAccount]);
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -103,6 +109,7 @@ export function App({ onPrefs, resume }: { onPrefs: () => void; resume?: View })
   const dark = isDark();
   const commands: Command[] = [
     ...(account ? [{ label: t('رسالة جديدة', 'New message'), hint: 'C', icon: Pencil, run: () => openCompose({ mode: 'new', account }) }] : []),
+    ...(account ? [{ label: t('التصنيفات والبحث', 'Organise and search'), icon: Tags, run: () => { setSettings(null); setOrganizing(true); } }] : []),
     ...accounts.flatMap((a) => (folders[a.id] ?? []).map((f) => ({ label: folderName(f), hint: a.email, icon: f.role ? ICONS[f.role] : FolderIcon, run: () => go(a.id, f.id) }))),
     { label: t('إعدادات الذكاء الاصطناعي', 'AI settings'), icon: Bot, run: () => setSettings('ai') },
     { label: t('إعدادات التصنيف الفوري', 'Classification settings'), icon: Zap, run: () => setSettings('decide') },
@@ -118,13 +125,14 @@ export function App({ onPrefs, resume }: { onPrefs: () => void; resume?: View })
           <div className="brand"><img src="/logo.svg" width={34} height={34} alt="" /><b className="grow">SI-Mail</b>
             <Btn icon={PanelRightClose} variant="ghost" className="fold" title={prefs.rail ? t('توسيع القائمة', 'Expand sidebar') : t('طي القائمة', 'Collapse sidebar')} aria-expanded={!prefs.rail} onClick={() => setPref({ rail: !prefs.rail })} /></div>
           <Btn variant="primary" icon={Pencil} className="new" onClick={() => account && openCompose({ mode: 'new', account })}>{t('رسالة جديدة', 'New message')}</Btn>
+          {account && <button className={`nav organize ${organizing ? 'on' : ''}`} title={t('التصنيفات والبحث', 'Organise and search')} onClick={() => { setNav(false); setOrganizing(true); }}><Tags size={18} />{t('التصنيفات والبحث', 'Organise and search')}</button>}
           {accounts.length > 1 && <AccountTabs accounts={accounts} active={account?.id} folders={folders} errors={folderErr} onPick={(id) => go(id)} />}
           {account && <nav className="scroll">
             <h3 dir="ltr" title={account.email}>{account.email}</h3>
             {folderErr[account.id] ? <div className="error small">{folderErr[account.id]} <button className="linkish" onClick={() => void loadFolders(account.id)}>{t('إعادة المحاولة', 'Retry')}</button></div> : !list && <Spinner />}
             {list?.map((f) => {
               const Icon = f.role ? ICONS[f.role] : FolderIcon;
-              const here = place?.folderId === f.id;
+              const here = !organizing && place?.folderId === f.id;
               return <button key={f.id} title={folderName(f)} className={`nav ${here ? 'on' : ''}`} aria-current={here || undefined} style={{ paddingInlineStart: 12 + f.depth * 16 }} onClick={() => go(account.id, f.id)}>
                 <Icon size={18} /><span className="grow ellipsis"><bdi>{folderName(f)}</bdi></span>
                 {(f.role === 'drafts' ? f.total : f.unread) > 0 && <span className={`count ${f.role === 'inbox' ? 'hot' : ''}`}>{f.role === 'drafts' ? f.total : f.unread}</span>}</button>;
@@ -137,7 +145,10 @@ export function App({ onPrefs, resume }: { onPrefs: () => void; resume?: View })
           </div>
         </aside>
         {nav && <div className="scrim" onClick={() => setNav(false)} />}
-        {place && account && list
+        {organizing && account && list
+          ? <Organizer account={account} folders={list} onToast={say} onClose={() => setOrganizing(false)} onAiSettings={() => setSettings('ai')}
+            onOpen={(folderId, id) => { reopenId.current = id; go(account.id, folderId); }} />
+          : place && account && list
           ? <Mailbox key={`${place.accountId}/${place.folderId}`} place={place} account={account} folders={list} composing={!!compose} decide={decide} reopenId={reopenId}
             onCompose={openCompose} onToast={say} onFolders={() => void loadFolders(place.accountId)} onNav={() => setNav(true)} onAiSettings={() => setSettings('ai')} onFolder={(folderId) => go(place.accountId, folderId)} />
           : <div className="center grow list">{!(account && folderErr[account.id]) && <Spinner />}</div>}
@@ -197,7 +208,7 @@ function Mailbox({ reopenId, place, account, folders, composing, decide, onCompo
   const [message, setMessage] = useState<MessageFull | null>(null);
   const [triage, setTriage] = useState(new Map<string, TriageResult>());
   const [sorting, setSorting] = useState(false);
-  const [, redraw] = useState(0);
+  useRecords();
   const request = useRef(0);
   const removed = useRef(0);
   const opening = useRef('');
@@ -210,6 +221,7 @@ function Mailbox({ reopenId, place, account, folders, composing, decide, onCompo
       if (mine !== request.current) return;
       setItems((cur) => (from ? [...cur, ...page.items.filter((m) => !cur.some((c) => c.id === m.id))] : page.items));
       setCursor(page.nextCursor);
+      takeRecords(page.records);
       removed.current = 0;
       remember(page.items.map((m) => m.from));
     } catch (e) { if (mine === request.current) setError(errorText(e)); }
@@ -305,6 +317,7 @@ function Mailbox({ reopenId, place, account, folders, composing, decide, onCompo
           <Btn icon={Mail} variant="ghost" title={t('غير مقروء', 'Mark unread')} onClick={() => { void flag(sel, { seen: false }); setChecked(new Set()); }} />
           <Btn icon={Flag} variant="ghost" title={t('تمييز بعلم', 'Flag')} onClick={() => { void flag(sel, { flagged: true }); setChecked(new Set()); }} />
           <Menu icon={FolderInput} title={t('نقل إلى', 'Move to')} items={folders.filter((f) => f.id !== folderId).map((f) => ({ label: folderName(f), depth: f.depth, onPick: () => move(sel, f.id) }))} />
+          <Menu icon={Tags} title={t('الحالة', 'Status')} items={(Object.entries(statusNames()) as [TicketStatus, string][]).map(([status, n]) => ({ label: n, onPick: () => { for (const m of items.filter((x) => checked.has(x.id))) void saveRecord(accountId, m, { status }).catch((e) => onToast(errorText(e), true)); setChecked(new Set()); } }))} />
           <Btn icon={Trash2} variant="ghost" title={t('حذف', 'Delete')} onClick={() => remove(sel)} /><span className="grow" />
           <Btn variant="ghost" onClick={() => setChecked(new Set(checked.size === items.length ? [] : items.map((m) => m.id)))}>{checked.size === items.length ? t('إلغاء', 'None') : t('الكل', 'All')}</Btn>
         </div> : <div className="row filters">{([['all', t('الكل', 'All')], ['unread', t('غير مقروء', 'Unread')], ['flagged', t('بعلم', 'Flagged')]] as const).map(([k, n]) => <button key={k} className={filter === k ? 'on' : ''} aria-pressed={filter === k} onClick={() => setFilter(k)}>{n}</button>)}</div>}
@@ -312,14 +325,14 @@ function Mailbox({ reopenId, place, account, folders, composing, decide, onCompo
       <div className="scroll">
         {error && <div className="error pad">{error}</div>}
         {!loading && !error && !items.length && <Empty icon={Inbox}>{search ? t('لا نتائج لهذا البحث', 'No results') : t('لا توجد رسائل هنا', 'No messages here')}</Empty>}
-        {groups.map((g) => <Fragment key={g.title}><div className={`group ${g.tone ?? ''}`}>{g.tone && <i />}{g.title}{g.tone && <span>({g.items.length})</span>}</div>{g.items.map((m) => <Row key={m.id} m={m} who={outgoing ? m.to[0] ?? m.from : m.from} open={m.id === openId} checked={checked.has(m.id)} triage={triage.get(m.id)} decision={decisionFor(accountId, folderId, m.id)} onOpen={() => void open(m)}
+        {groups.map((g) => <Fragment key={g.title}><div className={`group ${g.tone ?? ''}`}>{g.tone && <i />}{g.title}{g.tone && <span>({g.items.length})</span>}</div>{g.items.map((m) => <Row key={m.id} m={m} who={outgoing ? m.to[0] ?? m.from : m.from} open={m.id === openId} checked={checked.has(m.id)} triage={triage.get(m.id)} record={recordFor(accountId, m)} onOpen={() => void open(m)}
           onCheck={() => setChecked((c) => { const n = new Set(c); if (!n.delete(m.id)) n.add(m.id); return n; })} onFlag={() => void flag([m.id], { flagged: !m.flagged })} onSeen={() => void flag([m.id], { seen: !m.seen })} onDelete={() => remove([m.id])} />)}</Fragment>)}
         {loading && !items.length && <Skeleton />}
         {cursor && <div className="center more"><Btn busy={loading} onClick={() => void load(cursor)}>{t('عرض المزيد', 'Load more')}</Btn></div>}
       </div>
     </section>
     <div className={`view ${openId ? 'open' : ''}`}>
-      {message ? <Reader key={message.id} decide={decide} onDecision={() => redraw((n) => n + 1)} accountId={accountId} message={message} folders={folders} onCompose={compose} onMailto={(address) => onCompose({ mode: 'new', account, to: [{ name: '', address }] })} onError={(s) => onToast(s, true)}
+      {message ? <Reader key={message.id} decide={decide} me={account.email} accountId={accountId} message={message} folders={folders} onCompose={compose} onMailto={(address) => onCompose({ mode: 'new', account, to: [{ name: '', address }] })} onError={(s) => onToast(s, true)}
         onFlag={() => void flag([message.id], { flagged: !message.flagged })} onUnread={() => { void flag([message.id], { seen: false }); setMessage(null); setOpenId(undefined); }}
         onDelete={() => remove([message.id])} onMove={(id) => move([message.id], id)} onClose={() => { setMessage(null); setOpenId(undefined); }} />
         : openId ? <Skeleton rows={5} /> : <Home name={account.name} folders={folders} items={outgoing ? [] : items} triage={triage} sorting={sorting} canSort={folder?.role === 'inbox'} onPrioritize={() => void prioritize()} onOpen={(m) => void open(m)}
@@ -345,14 +358,8 @@ function byDate(items: MessageSummary[]): Group[] {
   return [...out].map(([title, list]) => ({ title, items: list }));
 }
 
-function Marks({ d, withPriority }: { d: Decision; withPriority: boolean }) {
-  const priority = withPriority && (d.priority === 'urgent' || d.priority === 'action') ? d.priority : undefined;
-  if (!priority && !d.phishing && !d.labels.length) return null;
-  return <span className="marks">{d.phishing && <span className="tag urgent">{t('احتمال احتيال', 'Possible fraud')}</span>}{priority && <span className={`tag ${priority}`}>{priorityNames()[priority]}</span>}{d.labels.slice(0, 3).map((l) => <bdi className="tag own" key={l}>{l}</bdi>)}</span>;
-}
-
-interface RowProps { m: MessageSummary; who: MessageSummary['from']; open: boolean; checked: boolean; triage?: TriageResult; decision?: Decision; onOpen: () => void; onCheck: () => void; onFlag: () => void; onSeen: () => void; onDelete: () => void }
-function Row({ m, who, open, checked, triage, decision, onOpen, onCheck, onFlag, onSeen, onDelete }: RowProps) {
+interface RowProps { m: MessageSummary; who: MessageSummary['from']; open: boolean; checked: boolean; triage?: TriageResult; record?: MailRecord; onOpen: () => void; onCheck: () => void; onFlag: () => void; onSeen: () => void; onDelete: () => void }
+function Row({ m, who, open, checked, triage, record, onOpen, onCheck, onFlag, onSeen, onDelete }: RowProps) {
   return (
     <div className={`msg ${open ? 'on' : ''} ${m.seen ? '' : 'unread'} ${checked ? 'checked' : ''}`}>
       <label className="pick"><Avatar a={who} /><input type="checkbox" checked={checked} onChange={onCheck} aria-label={t('تحديد', 'Select')} /></label>
@@ -360,7 +367,7 @@ function Row({ m, who, open, checked, triage, decision, onOpen, onCheck, onFlag,
         <span className="row"><span className="grow ellipsis who-name" dir="auto">{label(who) || t('(غير معروف)', '(unknown)')}</span>{m.flagged && <Flag size={14} className="flag-on" />}{m.answered && <Reply size={14} className="muted" />}{m.hasAttachments && <Paperclip size={14} className="muted" />}<time>{shortDate(m.date)}</time></span>
         <span className="ellipsis subject" dir="auto">{m.subject || t('(بدون موضوع)', '(no subject)')}</span>
         {triage ? <span className="ellipsis"><span className={`tag ${triage.priority}`}>{priorityNames()[triage.priority]}</span> <bdi className="muted">{triage.reason}</bdi></span> : <span className="ellipsis preview" dir="auto">{m.preview}</span>}
-        {decision && <Marks d={decision} withPriority={!triage} />}
+        {record && <RecordMarks r={record} hidePriority={!!triage} />}
       </button>
       <div className="hover">
         <button aria-pressed={m.flagged} title={t('تمييز بعلم', 'Flag')} aria-label={t('تمييز بعلم', 'Flag')} onClick={onFlag}><Flag size={15} className={m.flagged ? 'flag-on' : ''} /></button>

@@ -4,7 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
 import { after, before, test } from 'node:test';
-import type { AiProviderId, AiSettings } from '../../shared/types.ts';
+import { parseQuery, score } from '../../shared/search.ts';
+import type { MailProvider } from '../src/providers/provider.ts';
+import { findThread } from '../src/thread.ts';
+import type { AiProviderId, AiSettings, MailRecord, MessageSummary } from '../../shared/types.ts';
 import { buildPrompt, parseTriage } from '../src/ai/prompts.ts';
 import { Engine } from '../src/engine.ts';
 import { readFrames, writeFrame } from '../src/framing.ts';
@@ -20,7 +23,7 @@ const vault = memoryVault();
 before(async () => {
   dir = await mkdtemp(join(tmpdir(), 'simail-'));
   [ai, imap, smtp] = await Promise.all([
-    startFakeAi((p) => (p.includes('<inbox>') ? '```json\n[{"n":1,"priority":"urgent","reason":"r"},{"n":9,"priority":"low"},{"n":2,"priority":"bogus"}]\n```' : p.includes('refuse me') ? 'REFUSE' : 'مرحبًا بالعالم، this is streamed')),
+    startFakeAi((p) => (p.includes('"needsReply"') ? '{"priority":"low","topic":"notice"}' : p.includes('<inbox>') ? '```json\n[{"n":1,"priority":"urgent","reason":"r"},{"n":9,"priority":"low"},{"n":2,"priority":"bogus"}]\n```' : p.includes('refuse me') ? 'REFUSE' : 'مرحبًا بالعالم، this is streamed')),
     startImap(), startSmtp(),
   ]);
   engine = new Engine(new Store(dir), vault, (event, data) => events.push({ event, data }));
@@ -114,4 +117,66 @@ test('settings: two engines share one file, and an Exchange password survives a 
   assert.equal(await v.get(`account:${saved.id}`), 'p');
   await Promise.all([a.stop(), b.stop(), c.stop()]);
   await rm(d, { recursive: true });
+});
+
+test('organiser: marks are remembered, a verdict is paid for once, a moved message is still found', async () => {
+  const account = await engine.handle('accounts.save', { account: { ...imapAccount(imap.port, smtp.port), id: '' }, password: PASS });
+  const accountId = account.id;
+  await engine.handle('ai.save', { settings: settings('openai'), keys: { openai: 'good-key' } });
+  const page = await engine.handle('mail.list', { accountId, query: { folderId: 'INBOX', limit: 10 } });
+  // The stand-in server does not search inside subjects, so this message is later found by a word of its body.
+  const m = page.items.find((x) => x.subject.startsWith('Updated'))!;
+  assert.equal(Object.keys(page.records!).length, page.items.length, 'listed mail is indexed');
+
+  const marked = await engine.handle('records.update', { accountId, message: m, patch: { status: 'doing', tags: [' بوبا ', 'بوبا'], who: 'سارة' } });
+  assert.deepEqual([marked.status, marked.tags, marked.who], ['doing', ['بوبا'], 'سارة']);
+  assert.equal((await engine.handle('records.update', { accountId, message: m, patch: { status: null } })).status, undefined);
+
+  const first = await engine.handle('records.classify', { accountId, folderId: 'INBOX' });
+  assert.equal(first.classified, page.items.length);
+  const asked = ai.seen.length;
+  assert.equal((await engine.handle('records.classify', { accountId, folderId: 'INBOX' })).classified, 0);
+  assert.equal(ai.seen.length, asked, 'nothing is sent to the model a second time');
+
+  const stored = (await engine.handle('records.list', { accountId })).records;
+  assert.equal(stored.find((r) => r.id === m.id)!.who, 'سارة');
+  assert.ok(stored.every((r) => r.decision?.priority === 'low'));
+
+  const other = (await engine.handle('mail.folders', { accountId })).find((f) => f.role === 'archive' || !f.role)!.id;
+  await engine.handle('mail.move', { accountId, folderId: 'INBOX', ids: [m.id], targetId: other });
+  const at = await engine.handle('records.locate', { accountId, key: marked.key });
+  assert.equal(at.folderId, other);
+
+  const found = await engine.handle('mail.searchAll', { accountId, query: { groups: [['zzz-nothing', 'visits']] } });
+  assert.ok(found.items.some((x) => x.messageId === m.messageId), 'a synonym finds it, in another folder');
+
+  await engine.handle('accounts.remove', { id: accountId });
+  assert.deepEqual((await engine.handle('records.list', { accountId })).records, []);
+});
+
+test('search: Arabic spellings match, every word is required', () => {
+  const r: MailRecord = { key: 'k', accountId: 'a', folderId: 'INBOX', id: '1', subject: 'المطالبات المرفوضة لشهر نوفمبر', from: { name: 'أحمد', address: 'ahmad@bupa.test' }, date: '2026-12-01T00:00:00Z', preview: '', tags: ['متابعة'], who: '', note: '' };
+  const hit = (s: string) => score(r, parseQuery(s)) > 0;
+  assert.ok(hit('مطالبات مرفوضه'));
+  assert.ok(hit('from:احمد متابعه'));
+  assert.ok(hit('tag:متابعه'));
+  assert.ok(!hit('مطالبات أرامكو'));
+  assert.ok(score(r, { groups: [['rejected', 'مرفوض']], after: '2026-11-30' }) > 0);
+  assert.equal(score(r, { groups: [], before: '2026-11-30' }), 0);
+});
+
+test('conversation: the original is found from a reminder, strangers with the same subject are not', async () => {
+  const me = 'me@x.test', boss = { name: '', address: 'boss@x.test' };
+  const msg = (id: string, subject: string, from = boss, date = id): MessageSummary => ({ id, folderId: 'INBOX', messageId: `<${id}@x>`, subject, from, to: [{ name: '', address: me }], date, preview: '', seen: true, flagged: false, answered: false, hasAttachments: false });
+  const all = [msg('1', 'طلبات المرضى'), msg('3', 'Fw: RE: طلبات المرضى'), msg('4', 'طلبات المرضى', { name: '', address: 'stranger@y.test' }), msg('5', 'طلبات أخرى')];
+  const renamed = msg('0', 'عنوان قديم');
+  const p = {
+    listMessages: async () => ({ items: all }),
+    findReplies: async () => [],
+    findByMessageId: async (_f: string, id: string) => (id === '<0@x>' ? '0' : undefined),
+    getMessage: async () => ({ ...renamed, cc: [], bcc: [], replyTo: [], attachments: [], references: [] }),
+  } as unknown as MailProvider;
+  const open = { ...msg('2', 'RE: طلبات المرضى'), cc: [], bcc: [], replyTo: [], attachments: [], references: ['<0@x>', '<1@x>'] };
+  const thread = await findThread(p, [{ id: 'INBOX', name: 'Inbox', role: 'inbox', unread: 0, total: 0, depth: 0 }], open, me);
+  assert.deepEqual(thread.map((m) => m.id), ['0', '1', '3']);
 });

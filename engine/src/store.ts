@@ -30,7 +30,7 @@ const DEFAULTS: Config = {
 
 /** Non-secret settings in a JSON file. Secrets live in the vault only. */
 export class Store {
-  private dir: string;
+  readonly dir: string;
   private queue: Promise<unknown> = Promise.resolve();
 
   constructor(dir = dataDir()) { this.dir = dir; }

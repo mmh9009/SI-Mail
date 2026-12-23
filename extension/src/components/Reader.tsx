@@ -1,24 +1,30 @@
 import {
-  Archive, Flag, FolderInput, Forward, Image, ListChecks, Languages, MailOpen, MessageCircleQuestion, Printer,
+  Archive, Flag, FolderInput, Forward, ListChecks, Languages, MailOpen, MessageCircleQuestion, Printer,
   Reply, ReplyAll, ShieldAlert, PenLine, Square, TextQuote, Trash2, X,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import type { AiLang, AiTask, AttachmentInfo, DecideView, Folder, MessageFull, Tone } from '../../../shared/types.ts';
-import { fileSize, longDate, prefs, t } from '../i18n.ts';
-import { bodyHtml, download, emailForAi, fmt, frameDoc, hasCid, hasRemoteContent, label, parseAddress, replaceCids, type ComposeMode } from '../mail.ts';
-import { errorText, rpc } from '../rpc.ts';
+import { useEffect, useRef, useState } from 'react';
+import type { AiLang, AiTask, DecideView, Folder, MessageFull, Tone } from '../../../shared/types.ts';
+import { longDate, prefs, t } from '../i18n.ts';
+import { recordFor, useRecords } from '../records.ts';
+import { emailForAi, fmt, hasCid, label, type ComposeMode } from '../mail.ts';
 import { AiText, CopyBtn, ToneLang, useAi } from './ai.tsx';
 import { DecisionCard } from './Decide.tsx';
+import { Body, Files } from './Message.tsx';
+import { ReplyStatus } from './ReplyStatus.tsx';
+import { TagBar } from './TagBar.tsx';
+import { ThreadItem, useThread } from './Thread.tsx';
 import { Avatar, Btn, Menu } from './ui.tsx';
 
 export interface AiReply { notes: string; tone: Tone; lang: AiLang }
 interface Props {
   accountId: string; message: MessageFull; folders: Folder[];
+  /** The owner's address, to tell their replies from others' */
+  me: string;
   onCompose: (mode: ComposeMode, m: MessageFull, ai?: AiReply) => void;
   onMailto: (address: string) => void;
   onFlag: () => void; onUnread: () => void; onDelete: () => void; onMove: (targetId: string) => void; onClose: () => void;
   onError: (s: string) => void;
-  decide: DecideView | null; onDecision: () => void;
+  decide: DecideView | null;
 }
 
 export function Reader(p: Props) {
@@ -29,6 +35,11 @@ export function Reader(p: Props) {
   const [tasks, setTasks] = useState(0);
   const deciding = p.decide && p.decide.active !== 'off' && role !== 'sent' && role !== 'drafts' ? p.decide : null;
   const frame = useRef<HTMLIFrameElement>(null);
+  const thread = useThread(p.accountId, m);
+  const sentId = folders.find((f) => f.role === 'sent')?.id;
+  const turn = (s: (typeof thread.items)[number]) => <ThreadItem key={`${s.folderId}/${s.id}`} accountId={p.accountId} summary={s} mine={s.folderId === sentId || s.from.address.toLowerCase() === p.me.toLowerCase()} onCompose={p.onCompose} onMailto={p.onMailto} onError={p.onError} />;
+  useRecords();
+  const classified = !!recordFor(p.accountId, m)?.decision;
   const files = m.attachments.filter((a) => !(a.inline && a.contentId && hasCid(m.html ?? '', a.contentId)));
   return (
     <article className="reader">
@@ -49,9 +60,13 @@ export function Reader(p: Props) {
       </header>
       <div className="scroll">
         <h1 dir="auto">{m.subject || t('(بدون موضوع)', '(no subject)')}</h1>
-        {deciding && <DecisionCard key={`d-${m.id}`} accountId={p.accountId} m={m} auto={deciding.auto} onDecision={p.onDecision} onTasks={() => setTasks((n) => n + 1)}
+        {role !== 'drafts' && <TagBar key={`t-${m.id}`} accountId={p.accountId} m={m} onError={p.onError} />}
+        {(deciding || classified) && <DecisionCard key={`d-${m.id}`} accountId={p.accountId} m={m} auto={!!deciding?.auto} onTasks={() => setTasks((n) => n + 1)}
           onReply={(notes) => p.onCompose('reply', m, { notes, tone: 'neutral', lang: 'auto' })} onArchive={archive && (() => p.onMove(archive.id))} onJunk={junk && (() => p.onMove(junk.id))} />}
         <AiCard key={`ai-${m.id}`} m={m} tasks={tasks} />
+        {!thread.loading && role !== 'drafts' && <ReplyStatus key={`rs-${m.id}`} accountId={p.accountId} me={p.me} sentId={sentId} message={m} thread={thread.items} />}
+        {(thread.loading || !!thread.items.length) && <h3 className="thread-title" role="status">{thread.loading ? t('أبحث عن بقية المحادثة…', 'Looking for the rest of the conversation…') : t(`المحادثة: ${thread.items.length + 1} رسائل`, `Conversation: ${thread.items.length + 1} messages`)}</h3>}
+        {thread.items.filter((s) => s.date <= m.date).map(turn)}
         <div className="paper">
         <div className="sender">
           <Avatar a={m.from} />
@@ -66,9 +81,10 @@ export function Reader(p: Props) {
           </div>
           <time>{longDate(m.date)}</time>
         </div>
-        <Body {...p} frameRef={frame} />
-        {!!files.length && <Files {...p} files={files} />}
+        <Body accountId={p.accountId} message={m} onMailto={p.onMailto} onError={p.onError} frameRef={frame} />
+        {!!files.length && <Files accountId={p.accountId} message={m} files={files} onError={p.onError} />}
         </div>
+        {thread.items.filter((s) => s.date > m.date).map(turn)}
         <QuickReply key={`qr-${m.id}`} onGo={(ai) => p.onCompose('reply', m, ai)} />
       </div>
     </article>
@@ -80,60 +96,21 @@ export const folderName = (f: Folder): string => {
   return f.role ? names[f.role] : f.name;
 };
 
-function Body({ accountId, message: m, onMailto, onError, frameRef }: Props & { frameRef: React.RefObject<HTMLIFrameElement | null> }) {
-  const [remote, setRemote] = useState(prefs.remoteImages);
-  const [cids, setCids] = useState(new Map<string, string>());
-  const html = useMemo(() => bodyHtml(m), [m.id, m.folderId, m.html, m.text]);
-  const blocked = !remote && hasRemoteContent(html);
-
-  useEffect(() => {
-    let live = true;
-    const used = m.attachments.filter((a) => a.contentId && a.mime.startsWith('image/') && hasCid(html, a.contentId));
-    void Promise.all(used.map((a) => rpc('mail.attachment', { accountId, folderId: m.folderId, id: m.id, attachmentId: a.id })
-      .then((d) => [a.contentId!, `data:${a.mime.replace(/[^\w/.+-]/g, '')};base64,${d.base64}`] as const)))
-      .then((x) => { if (live && x.length) setCids(new Map(x)); }).catch((e) => { if (live) onError(errorText(e)); });
-    return () => { live = false; };
-  }, [accountId, m.id, html]);
-
-  const onLoad = () => {
-    const f = frameRef.current, doc = f?.contentDocument;
-    if (!f || !doc) return;
-    const fit = () => { const h = Math.min(doc.documentElement.offsetHeight + 4, 30_000); if (Math.abs(h - f.offsetHeight) > 3) f.style.height = `${h}px`; };
-    fit();
-    new ResizeObserver(fit).observe(doc.body);
-    doc.addEventListener('click', (e) => {
-      const href = (e.target as Element).closest?.('a')?.getAttribute('href') ?? '';
-      if (!/^mailto:/i.test(href)) return;
-      e.preventDefault();
-      let to = href.slice(7).split('?')[0]!;
-      try { to = decodeURIComponent(to); } catch { /* keep as is */ }
-      if (parseAddress(to)) onMailto(to);
-    });
-  };
-  return <>
-    {blocked && <div className="note"><Image size={16} /><span className="grow">{t('حُجبت الصور الخارجية لحماية خصوصيتك.', 'Remote images are blocked to protect your privacy.')}</span><Btn onClick={() => setRemote(true)}>{t('عرض الصور', 'Show images')}</Btn></div>}
-    {/* No allow-scripts: nothing in an email can execute. allow-same-origin only lets the app measure height and handle mailto. */}
-    <iframe ref={frameRef} className="mail-body" title={t('نص الرسالة', 'Message body')} sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-modals"
-      srcDoc={frameDoc(replaceCids(html, cids), remote)} onLoad={onLoad} />
-  </>;
-}
-
-function Files({ accountId, message: m, files, onError }: Props & { files: AttachmentInfo[] }) {
-  const [busy, setBusy] = useState('');
-  const get = async (a: AttachmentInfo) => {
-    setBusy(a.id);
-    try { download(await rpc('mail.attachment', { accountId, folderId: m.folderId, id: m.id, attachmentId: a.id })); } catch (e) { onError(errorText(e)); }
-    setBusy('');
-  };
-  return <div className="files">{files.map((a) => (
-    <Btn key={a.id} busy={busy === a.id} onClick={() => void get(a)} title={t('تنزيل', 'Download')}>{busy !== a.id && <Ext name={a.filename} />}<span><bdi>{a.filename}</bdi><small dir="ltr">{fileSize(a.size)}</small></span></Btn>
-  ))}</div>;
-}
-
-const KINDS: [RegExp, string][] = [[/^pdf$/, 'pdf'], [/^(xlsx?|csv|ods)$/, 'sheet'], [/^(docx?|pptx?|txt|rtf)$/, 'doc'], [/^(zip|rar|7z)$/, 'zip']];
-function Ext({ name }: { name: string }) {
-  const ext = (/\.([a-z0-9]{1,5})$/i.exec(name)?.[1] ?? 'file').toLowerCase();
-  return <span className={`ext ${KINDS.find(([r]) => r.test(ext))?.[1] ?? ''}`} aria-hidden>{ext.toUpperCase()}</span>;
+function QuickReply({ onGo }: { onGo: (ai: AiReply) => void }) {
+  const [notes, setNotes] = useState('');
+  const [tone, setTone] = useState<Tone>('neutral');
+  const [lang, setLang] = useState<AiLang>('auto');
+  const ideas = [t('موافق، نبدأ', 'Agreed, let’s start'), t('وصلت، شكرًا', 'Received, thank you'), t('محتاج وقت للمراجعة', 'I need time to review'), t('نعتذر، غير ممكن حاليًا', 'Sorry, not possible now')];
+  const go = () => onGo({ notes: notes.trim(), tone, lang });
+  return (
+    <section className="ai-card quick">
+      <label htmlFor="quick-notes"><span className="spark"><PenLine size={18} /></span> {t('عايز ترد بإيه؟ اكتب بأي لهجة والذكاء الاصطناعي يصيغها', 'What do you want to say? Write it roughly and AI will draft it')}</label>
+      <textarea id="quick-notes" dir="auto" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) go(); }}
+        placeholder={t('مثال: قوله موافقين بس نأجل الاجتماع للأسبوع الجاي', 'e.g. agree, but move the meeting to next week')} />
+      <div className="ideas">{ideas.map((x) => <button key={x} type="button" onClick={() => setNotes((n) => (n.trim() ? `${n.trim()}، ${x}` : x))}>{x}</button>)}</div>
+      <div className="row"><ToneLang tone={tone} lang={lang} onTone={setTone} onLang={setLang} /><span className="grow" /><Btn variant="ai-go" icon={PenLine} onClick={go}>{t('جهّز الرد', 'Draft reply')}</Btn></div>
+    </section>
+  );
 }
 
 function AiCard({ m, tasks }: { m: MessageFull; /** Increases each time tasks are requested from outside */ tasks: number }) {
@@ -173,23 +150,6 @@ function AiCard({ m, tasks }: { m: MessageFull; /** Increases each time tasks ar
       </form>}
       {ai.error && <p className="error">{ai.error}</p>}
       {(text || ai.busy) && <div className="ai-out" aria-live="polite"><header><b className="grow" dir="auto">{title}</b>{text && !ai.busy && <CopyBtn text={text} />}</header>{text ? <AiText text={text} /> : <div className="lines"><i style={{ width: '92%' }} /><i style={{ width: '78%' }} /><i style={{ width: '55%' }} /></div>}</div>}
-    </section>
-  );
-}
-
-function QuickReply({ onGo }: { onGo: (ai: AiReply) => void }) {
-  const [notes, setNotes] = useState('');
-  const [tone, setTone] = useState<Tone>('neutral');
-  const [lang, setLang] = useState<AiLang>('auto');
-  const ideas = [t('موافق، نبدأ', 'Agreed, let’s start'), t('وصلت، شكرًا', 'Received, thank you'), t('محتاج وقت للمراجعة', 'I need time to review'), t('نعتذر، غير ممكن حاليًا', 'Sorry, not possible now')];
-  const go = () => onGo({ notes: notes.trim(), tone, lang });
-  return (
-    <section className="ai-card quick">
-      <label htmlFor="quick-notes"><span className="spark"><PenLine size={18} /></span> {t('عايز ترد بإيه؟ اكتب بأي لهجة والذكاء الاصطناعي يصيغها', 'What do you want to say? Write it roughly and AI will draft it')}</label>
-      <textarea id="quick-notes" dir="auto" rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) go(); }}
-        placeholder={t('مثال: قوله موافقين بس نأجل الاجتماع للأسبوع الجاي', 'e.g. agree, but move the meeting to next week')} />
-      <div className="ideas">{ideas.map((x) => <button key={x} type="button" onClick={() => setNotes((n) => (n.trim() ? `${n.trim()}، ${x}` : x))}>{x}</button>)}</div>
-      <div className="row"><ToneLang tone={tone} lang={lang} onTone={setTone} onLang={setLang} /><span className="grow" /><Btn variant="ai-go" icon={PenLine} onClick={go}>{t('جهّز الرد', 'Draft reply')}</Btn></div>
     </section>
   );
 }

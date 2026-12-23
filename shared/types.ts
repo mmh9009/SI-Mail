@@ -40,6 +40,8 @@ export interface Address { name: string; address: string }
 export interface MessageSummary {
   id: string;
   folderId: string;
+  /** RFC Message-ID, when the server gives it */
+  messageId?: string;
   subject: string;
   from: Address;
   to: Address[];
@@ -85,7 +87,12 @@ export interface ListQuery {
   unreadOnly?: boolean;
   flaggedOnly?: boolean;
 }
-export interface MessagePage { items: MessageSummary[]; nextCursor?: string }
+export interface MessagePage {
+  items: MessageSummary[];
+  nextCursor?: string;
+  /** What is remembered about these messages, by message id */
+  records?: Record<string, MailRecord>;
+}
 export interface FlagPatch { seen?: boolean; flagged?: boolean; answered?: boolean }
 
 export interface OutgoingMessage {
@@ -157,6 +164,45 @@ export interface Decision {
   labels: string[];
 }
 
+// ---------- Organiser ----------
+export type TicketStatus = 'todo' | 'doing' | 'waiting' | 'done';
+export interface MailRecord {
+  key: string;
+  accountId: string;
+  /** Last place the message was seen; it may have moved since */
+  folderId: string;
+  id: string;
+  messageId?: string;
+  subject: string;
+  from: Address;
+  date: string;
+  preview: string;
+  answered?: boolean;
+  /** The model's verdict, kept so it is paid for once */
+  decision?: Decision;
+  status?: TicketStatus;
+  /** Set by the owner; wins over the model's */
+  priority?: TriagePriority;
+  tags: string[];
+  /** Who the owner is following this up with */
+  who: string;
+  note: string;
+}
+/** Omitted = unchanged, null or '' = cleared */
+export type RecordPatch = { [K in 'decision' | 'status' | 'priority' | 'tags' | 'who' | 'note']?: MailRecord[K] | null };
+export interface SmartQuery {
+  /** Every group must match; any word inside a group will do */
+  groups: string[][];
+  from?: string;
+  tag?: string;
+  topic?: Topic;
+  priority?: TriagePriority;
+  status?: TicketStatus;
+  /** YYYY-MM-DD */
+  after?: string;
+  before?: string;
+}
+
 // ---------- Updates ----------
 export interface UpdateStatus {
   /** false = no update address was built into this copy */
@@ -185,6 +231,20 @@ export interface Rpc {
   'oauth.cancel': [{ flowId: string }, null];
   'mail.folders': [{ accountId: string }, Folder[]];
   'mail.list': [{ accountId: string; query: ListQuery }, MessagePage];
+  /** The other messages of the same conversation, oldest first */
+  'mail.thread': [{ accountId: string; folderId: string; id: string }, MessageSummary[]];
+  /** Server search over every folder except drafts, trash and junk */
+  'mail.searchAll': [{ accountId: string; query: SmartQuery }, MessagePage];
+  'records.list': [{ accountId: string }, { records: MailRecord[]; auto: boolean }];
+  'records.update': [{ accountId: string; message: MessageSummary; patch: RecordPatch }, MailRecord];
+  /** Classify new mail as it arrives */
+  'records.auto': [{ on: boolean }, null];
+  /** Classifies the not yet classified messages of one page; call again with the cursor for older ones */
+  'records.classify': [{ accountId: string; folderId: string; cursor?: string }, { classified: number; checked: number; cursor?: string }];
+  /** Finds where a remembered message is now */
+  'records.locate': [{ accountId: string; key: string }, { folderId: string; id: string }];
+  /** Turns a plain sentence into filters. Only the sentence is sent to the model, never mail. */
+  'records.ask': [{ accountId: string; question: string }, SmartQuery];
   'mail.get': [{ accountId: string; folderId: string; id: string }, MessageFull];
   'mail.attachment': [{ accountId: string; folderId: string; id: string; attachmentId: string }, AttachmentData];
   'mail.flag': [{ accountId: string; folderId: string; ids: string[]; patch: FlagPatch }, null];
@@ -215,6 +275,8 @@ export type RpcParams<M extends RpcMethod> = Rpc[M][0];
 export type RpcResult<M extends RpcMethod> = Rpc[M][1];
 
 export interface EngineEvents {
+  /** New mail was classified in the background */
+  'records.changed': { accountId: string };
   'ai.delta': { streamId: string; text: string };
   'mail.new': { accountId: string; folderId: string; count: number; latest?: { from: string; subject: string } };
   'update.available': UpdateStatus;
