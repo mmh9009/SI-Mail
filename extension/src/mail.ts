@@ -56,7 +56,7 @@ const decodeURIComponentSafe = (s: string) => { try { return decodeURIComponent(
 export function frameDoc(html: string, allowRemote: boolean): string {
   if (allowRemote) html = withScheme(html);
   const img = allowRemote ? 'data: https: http:' : 'data:';
-  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${img}; style-src 'unsafe-inline'; font-src data:"><meta name="referrer" content="no-referrer"><style>html{background:#fff;color:#1b1f23}body{margin:0;padding:2px;font:15px/1.65 'IBM Plex Sans Arabic',system-ui,sans-serif;overflow-wrap:anywhere}img{max-width:100%;height:auto}pre{white-space:pre-wrap}blockquote{margin-inline:0;padding-inline-start:12px;border-inline-start:2px solid #d0d7de;color:#57606a}</style></head><body dir="auto">${html}</body></html>`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${img}; style-src 'unsafe-inline'; font-src data:"><meta name="referrer" content="no-referrer"><style>html,body{height:auto!important;min-height:0!important}html{background:#fff;color:#1b1f23}body{margin:0;padding:2px;font:15px/1.65 'IBM Plex Sans Arabic',system-ui,sans-serif;overflow-wrap:anywhere}img{max-width:100%;height:auto}pre{white-space:pre-wrap}blockquote{margin-inline:0;padding-inline-start:12px;border-inline-start:2px solid #d0d7de;color:#57606a}</style></head><body dir="auto">${html}</body></html>`;
 }
 
 export const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
