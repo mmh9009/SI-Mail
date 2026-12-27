@@ -1,4 +1,5 @@
 /** What the app remembers about messages: an index for searching and the owner's own classification. Local only. */
+import { createHash } from 'node:crypto';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { recordKey } from '../../shared/search.ts';
@@ -9,7 +10,7 @@ const KEEP_SEEN = 5000;
 
 interface Data { auto: boolean; autoSince?: string; items: Record<string, MailRecord> }
 
-export const organised = (r: MailRecord): boolean => !!(r.decision || r.status || r.priority || r.tags.length || r.who || r.note || r.pinnedAt);
+export const organised = (r: MailRecord): boolean => !!(r.decision || r.auto || r.status || r.priority || r.tags.length || r.who || r.note || r.pinnedAt);
 
 const fresh = (accountId: string, m: MessageSummary): MailRecord => ({
   key: recordKey(accountId, m), accountId, folderId: m.folderId, id: m.id, ...(m.messageId ? { messageId: m.messageId } : {}),
@@ -90,6 +91,19 @@ export class Records {
 
   async setAuto(on: boolean): Promise<void> {
     await this.change((d) => { d.auto = on; d.autoSince = on ? d.autoSince ?? new Date().toISOString() : undefined; });
+  }
+
+  /**
+   * True for exactly one caller, ever: two browsers run two engines over the same mailbox, and a second automatic reply
+   * is worse than none. Creating a file that must not exist yet is the one step both cannot win.
+   */
+  async claim(email: string, m: { messageId?: string; folderId: string; id: string }): Promise<boolean> {
+    const dir = join(this.dir, 'handled');
+    await mkdir(dir, { recursive: true, mode: 0o700 });
+    try { await writeFile(join(dir, createHash('sha256').update(recordKey(email.toLowerCase(), m)).digest('hex')), '', { flag: 'wx', mode: 0o600 }); return true; } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'EEXIST') return false;
+      throw e;
+    }
   }
 
   async forget(accountId: string): Promise<void> {

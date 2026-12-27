@@ -1,5 +1,8 @@
-export interface Prefs { lang: 'ar' | 'en'; theme: 'auto' | 'light' | 'dark'; remoteImages: boolean; notifications: boolean; sound: boolean; /** Typeface of outgoing mail */ mailFont: 'thmanyah' | 'plex' | 'classic'; rail: boolean; autoUpdate: boolean; /** Id of the account last opened */ account: string; favoriteFolders: Record<string, string[]> }
-export const prefs: Prefs = { lang: 'ar', theme: 'auto', remoteImages: false, notifications: true, sound: true, mailFont: 'thmanyah', rail: false, autoUpdate: true, account: '', favoriteFolders: {} };
+import { defaultColors } from '../../shared/colors.ts';
+import type { ColorRule } from '../../shared/types.ts';
+
+export interface Prefs { lang: 'ar' | 'en'; theme: 'auto' | 'light' | 'dark'; remoteImages: boolean; notifications: boolean; sound: boolean; /** Typeface of outgoing mail */ mailFont: 'thmanyah' | 'plex' | 'classic'; rail: boolean; autoUpdate: boolean; /** Id of the account last opened */ account: string; favoriteFolders: Record<string, string[]>; /** Colours of the message list, most important first */ colors: ColorRule[] }
+export const prefs: Prefs = { lang: 'ar', theme: 'auto', remoteImages: false, notifications: true, sound: true, mailFont: 'thmanyah', rail: false, autoUpdate: true, account: '', favoriteFolders: {}, colors: defaultColors() };
 
 export async function loadPrefs(): Promise<void> {
   const { prefs: saved } = await chrome.storage.local.get<{ prefs?: Partial<Prefs> }>('prefs');
@@ -23,7 +26,7 @@ export const isDark = (): boolean => (prefs.theme === 'auto' ? matchMedia('(pref
 /** Both languages live at the call site; the app re-renders when the language changes. */
 export const t = (ar: string, en: string): string => (prefs.lang === 'ar' ? ar : en);
 
-const locale = () => (prefs.lang === 'ar' ? 'ar-EG-u-ca-gregory-nu-latn' : 'en-GB');
+export const locale = () => (prefs.lang === 'ar' ? 'ar-EG-u-ca-gregory-nu-latn' : 'en-GB');
 export function shortDate(iso: string): string {
   const d = new Date(iso), now = new Date();
   if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' });

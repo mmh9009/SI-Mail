@@ -3,7 +3,7 @@ import { Inbox, Search, Sparkles, Square, X, Zap } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { parseQuery, recordKey, score } from '../../../shared/search.ts';
 import type { AccountConfig, Folder, MailRecord, SmartQuery, TicketStatus, Topic, TriagePriority } from '../../../shared/types.ts';
-import { priorityNames, topicNames } from '../decisions.ts';
+import { labelStyle, priorityNames, topicNames } from '../decisions.ts';
 import { shortDate, t } from '../i18n.ts';
 import { label } from '../mail.ts';
 import { autoClassify, loadRecords, recordsOf, setAutoClassify, statusNames, takeRecords, useRecords } from '../records.ts';
@@ -153,12 +153,14 @@ export function Organizer({ account, folders, onOpen, onClose, onToast, onAiSett
 export function RecordMarks({ r, hidePriority }: { r: MailRecord; hidePriority?: boolean }) {
   const own = r.priority, priority = hidePriority ? undefined : own ?? (r.decision?.priority === 'urgent' || r.decision?.priority === 'action' ? r.decision.priority : undefined);
   const tags = [...new Set([...r.tags, ...(r.decision?.labels ?? [])])];
-  if (!priority && !r.status && !r.who && !tags.length && !r.decision?.phishing) return null;
+  const autoTag = r.auto && r.auto.did !== 'skipped' ? { replied: t('رُدّ آليًا', 'Auto-replied'), drafted: t('مسودة رد جاهزة', 'Reply drafted'), forwarded: t('حُوّلت آليًا', 'Auto-forwarded'), failed: t('تعذّر الإجراء الآلي', 'Automation failed') }[r.auto.did] : '';
+  if (!priority && !r.status && !r.who && !tags.length && !r.decision?.phishing && !r.decision?.spam && !autoTag) return null;
   return <span className="marks">
-    {r.decision?.phishing && <span className="tag urgent">{t('احتمال احتيال', 'Possible fraud')}</span>}
+    {r.decision?.phishing ? <span className="tag urgent">{t('احتمال احتيال', 'Possible fraud')}</span> : r.decision?.spam && <span className="tag urgent">{t('مزعجة', 'Spam')}</span>}
+    {autoTag && <span className={`tag ${r.auto!.did === 'failed' ? 'urgent' : 'st-done'}`}>{autoTag}</span>}
     {r.status && <span className={`tag st-${r.status}`}>{statusNames()[r.status]}</span>}
     {priority && <span className={`tag ${priority}`}>{priorityNames()[priority]}</span>}
-    {tags.slice(0, 3).map((x) => <bdi className="tag own" key={x}>{x}</bdi>)}
+    {tags.slice(0, 3).map((x) => <bdi className="tag own" key={x} style={labelStyle(x)}>{x}</bdi>)}
     {r.who && <bdi className="tag">{r.who}</bdi>}
   </span>;
 }

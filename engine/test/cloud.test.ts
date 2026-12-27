@@ -85,13 +85,13 @@ test('sign-in: cancelling and missing setup are reported', async () => {
 for (const id of ['jev', 'openai'] as const) {
   test(`decide: ${id} maps answers, drops unknown and refused ones`, async () => {
     const labels = [{ name: 'Bupa', when: 'from Bupa' }, { name: 'Other', when: '' }, { name: ' ', when: 'x' }];
-    const settings = { active: id, auto: true, models: { jev: 'jev-latest', openai: 'gpt-6-luna' }, labels };
+    const settings = { active: id, auto: true, models: { jev: 'jev-latest', openai: 'gpt-6-luna' }, labels, automation: { forwardSpam: false, forwardTo: '', reply: false, rules: [] } };
     const view = await engine.handle('decide.save', { settings, keys: { [id]: 'good-key' } });
     assert.equal(view.hasKey[id], true);
     assert.equal(view.labels.length, 2);
     assert.ok(!JSON.stringify(view).includes('good-key'));
     const d = await engine.handle('decide.email', { email: 'Subject: hi' });
-    assert.deepEqual(d, { priority: 'urgent', topic: undefined, next: undefined, needsReply: true, deadline: false, phishing: true, sensitive: false, labels: ['Bupa'] });
+    assert.deepEqual(d, { priority: 'urgent', topic: undefined, next: undefined, needsReply: true, deadline: false, phishing: true, sensitive: false, spam: false, why: undefined, labels: ['Bupa'], asked: ['Bupa', 'Other'] });
     if (id === 'jev') assert.deepEqual(Object.keys(decide.seen.at(-1)!.body).sort(), ['model', 'questions', 'state']);
     // Without a writing key the inbox can still be sorted.
     assert.deepEqual(await engine.handle('ai.triage', { lang: 'ar', items: [{ id: 'm1', from: 'a', subject: 'b', preview: 'c' }] }), [{ id: 'm1', priority: 'urgent', reason: '' }]);

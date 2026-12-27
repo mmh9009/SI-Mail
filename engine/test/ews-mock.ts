@@ -120,7 +120,7 @@ export interface MockFolder { id: string; parent: string; name: string; cls?: st
 export interface MockAttachment { id: string; name: string; mime?: string; base64: string; contentId?: string; isInline?: boolean; item?: boolean }
 export interface MockItem {
   id: string; folder: string; element?: string; subject: string; received: string; read?: boolean; flagged?: boolean; verb?: number;
-  from?: { name: string; address: string }; smtp?: string; to?: { name: string; address: string }[]; html?: string; text?: string; messageId?: string; references?: string;
+  from?: { name: string; address: string }; smtp?: string; to?: { name: string; address: string }[]; cc?: { name: string; address: string }[]; headers?: Record<string, string>; html?: string; text?: string; messageId?: string; references?: string;
   attachments?: MockAttachment[]; mime?: string; bcc?: string[]; draft?: boolean;
 }
 export interface MockOptions { auth?: 'ntlm' | 'basic' | 'negotiate'; tls?: boolean; folderPage?: number }
@@ -350,6 +350,8 @@ export class EwsMock {
       + `${i.verb ? property('0x1081', 'Integer', i.verb) : ''}${i.smtp ? property('0x5D02', 'String', i.smtp) : ''}<t:Flag>${tag('FlagStatus', i.flagged ? 'Flagged' : 'NotFlagged')}</t:Flag>`
       + (full ? tag('TextBody', i.text) : '') + (preview ? tag('Preview', i.text) : '')
       + (full && i.to ? `<t:ToRecipients>${i.to.map(mailbox).join('')}</t:ToRecipients>` : '')
+      + (full && i.cc ? `<t:CcRecipients>${i.cc.map(mailbox).join('')}</t:CcRecipients>` : '')
+      + (full && i.headers ? `<t:InternetMessageHeaders>${Object.entries(i.headers).map(([k, v]) => `<t:InternetMessageHeader HeaderName="${x(k)}">${x(v)}</t:InternetMessageHeader>`).join('')}</t:InternetMessageHeaders>` : '')
       + (full && i.bcc?.length ? `<t:BccRecipients>${i.bcc.map((b) => mailbox({ name: '', address: b })).join('')}</t:BccRecipients>` : '')
       + (i.from ? `<t:From>${mailbox(full ? i.from : { name: i.from.name })}</t:From>` : '')
       + `${tag('InternetMessageId', i.messageId)}${i.element ? '' : tag('IsRead', !!i.read)}${full ? tag('References', i.references) : ''}</t:${name}>`;

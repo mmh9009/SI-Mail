@@ -1,19 +1,20 @@
-import { ArrowRight, Bot, Check, KeyRound, Languages, Mail, Pencil, Plus, LogIn, SlidersHorizontal, PenLine, Trash2, Zap } from 'lucide-react';
+import { ArrowRight, Bot, Check, KeyRound, Languages, Mail, Palette, Pencil, Plus, LogIn, SlidersHorizontal, PenLine, Trash2, Zap } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { AccountConfig, AiProviderId, AiSettingsView, DecideView, OAuthId, Security, ServerEndpoint, UpdateStatus } from '../../../shared/types.ts';
 import { chime } from '../chime.ts';
 import { prefs, savePrefs, t, type Prefs } from '../i18n.ts';
 import { errorText, rpc, type RpcError } from '../rpc.ts';
+import { ColorSettings } from './Colors.tsx';
 import { DecideSettingsForm } from './Decide.tsx';
 import { UpdateSettings } from './Update.tsx';
 import { Btn, Field, Spinner } from './ui.tsx';
 
-export type SettingsTab = 'accounts' | 'ai' | 'decide' | 'general';
+export type SettingsTab = 'accounts' | 'ai' | 'decide' | 'colors' | 'general';
 interface Props { tab: SettingsTab; accounts: AccountConfig[]; onAccounts: () => Promise<void>; onClose: () => void; onPrefs: () => void; onToast: (s: string, error?: boolean) => void; onDecide: (v: DecideView) => void; onUpdateCheck: () => Promise<UpdateStatus>; composing: boolean }
 
 export function Settings(p: Props) {
   const [tab, setTab] = useState(p.tab);
-  const tabs = [['accounts', Mail, t('الحسابات', 'Accounts')], ['ai', Bot, t('الذكاء الاصطناعي', 'AI')], ['decide', Zap, t('التصنيف الفوري', 'Classification')], ['general', SlidersHorizontal, t('عام', 'General')]] as const;
+  const tabs = [['accounts', Mail, t('الحسابات', 'Accounts')], ['ai', Bot, t('الذكاء الاصطناعي', 'AI')], ['decide', Zap, t('التصنيف الفوري', 'Classification')], ['colors', Palette, t('ألوان القائمة', 'List colours')], ['general', SlidersHorizontal, t('عام', 'General')]] as const;
   return (
     <main className="settings">
       <nav>
@@ -21,7 +22,7 @@ export function Settings(p: Props) {
         <Btn icon={ArrowRight} variant="ghost" className="back" onClick={p.onClose} disabled={!p.accounts.length}>{t('رجوع للبريد', 'Back to mail')}</Btn>
         {tabs.map(([id, Icon, name]) => <button key={id} className={`nav ${tab === id ? 'on' : ''}`} onClick={() => setTab(id)}><Icon size={18} />{name}</button>)}
       </nav>
-      <div className="pane">{tab === 'accounts' ? <Accounts {...p} /> : tab === 'ai' ? <Ai {...p} /> : tab === 'decide' ? <DecideSettingsForm onToast={p.onToast} onSaved={p.onDecide} /> : <General {...p} />}</div>
+      <div className="pane">{tab === 'accounts' ? <Accounts {...p} /> : tab === 'ai' ? <Ai {...p} /> : tab === 'decide' ? <DecideSettingsForm onToast={p.onToast} onSaved={p.onDecide} /> : tab === 'colors' ? <ColorSettings onPrefs={p.onPrefs} /> : <General {...p} />}</div>
     </main>
   );
 }
@@ -126,6 +127,7 @@ function AccountForm({ initial, canCancel, onCancel, onDone }: { initial: Accoun
         <Server label={t('السيرفر الوارد (IMAP)', 'Incoming (IMAP)')} ports={{ tls: 993, starttls: 143, none: 143 }} value={a.imap!} onChange={(imap) => set({ imap })} />
         <Server label={t('السيرفر الصادر (SMTP)', 'Outgoing (SMTP)')} ports={{ tls: 465, starttls: 587, none: 25 }} value={a.smtp!} onChange={(smtp) => set({ smtp })} />
       </>}
+      {!!initial.id && <Field label={t('عناوينك الأخرى على نفس الصندوق (اختياري)', 'Your other addresses for this mailbox (optional)')} hint={t('افصل بينها بفاصلة. تُستخدم لمعرفة إن كانت الرسالة موجهة لك في «إلى» أو «نسخة».', 'Separate with commas. Used to tell whether mail is addressed to you in To or CC.')}><input dir="ltr" defaultValue={(a.aliases ?? []).join(', ')} onChange={(e) => set({ aliases: e.target.value.split(/[,،;\s]+/).filter(Boolean) })} /></Field>}
       <Field label={t('التوقيع', 'Signature')}><textarea rows={3} dir="auto" value={a.signature ?? ''} onChange={(e) => set({ signature: e.target.value })} /></Field>
       {!signIn && <label className="check"><input type="checkbox" checked={!!a.allowInvalidCert} onChange={(e) => set({ allowInvalidCert: e.target.checked })} /> {t('قبول شهادة أمان غير موثوقة (لسيرفر داخلي فقط)', 'Accept an untrusted certificate (internal servers only)')}</label>}
       {!signIn && (a.allowInvalidCert || insecure) && <div className="note warn">{t('تنبيه: بهذا الإعداد يمكن لمن على نفس الشبكة اعتراض كلمة المرور. استخدمه على شبكة تثق بها فقط.', 'Warning: with this setting someone on the network could intercept your password. Use it only on a network you trust.')}</div>}

@@ -54,6 +54,7 @@ function onEngine(m: EngineMessage): void {
     for (const p of pages) post(p, m);
     if (m.event === 'update.available') { available = m.data as UpdateStatus; void announce(available); void step(); }
     if (m.event === 'files.changed') void syncFiles().catch(() => {});
+    if (m.event === 'calendar.due') void remind(m.data as EngineEvents['calendar.due']);
     if (m.event === 'mail.new') void arrived(m.data as EngineEvents['mail.new']);
     return;
   }
@@ -117,6 +118,16 @@ async function notify(n: EngineEvents['mail.new'], en: boolean): Promise<void> {
     type: 'basic', silent: true, iconUrl: 'icons/icon128.png',
     title: n.latest?.from || (en ? 'New mail' : 'بريد جديد'),
     message: n.latest?.subject || (en ? `${n.count} new messages` : `${n.count} رسائل جديدة`),
+  });
+}
+
+/** Stays on screen until dismissed: a reminder that vanishes after five seconds is no reminder. */
+async function remind(e: EngineEvents['calendar.due']): Promise<void> {
+  const { prefs } = await chrome.storage.local.get<{ prefs?: { sound?: boolean; lang?: string } }>('prefs');
+  if (prefs?.sound !== false) void playSound();
+  const when = new Date(e.start).toLocaleString(prefs?.lang === 'en' ? 'en-GB' : 'ar-EG-u-ca-gregory-nu-latn', { weekday: 'long', day: 'numeric', month: 'long', ...(e.allDay ? {} : { hour: 'numeric', minute: '2-digit' }) });
+  await chrome.notifications.create(`event-${Date.now()}-${Math.random()}`, {
+    type: 'basic', silent: true, requireInteraction: true, iconUrl: 'icons/icon128.png', title: `⏰ ${e.title}`, message: [when, e.place].filter(Boolean).join(' · '),
   });
 }
 
@@ -218,7 +229,12 @@ chrome.runtime.onConnect.addListener((page) => {
   });
 });
 chrome.action.onClicked.addListener(() => void openApp());
-chrome.notifications.onClicked.addListener((id) => { chrome.notifications.clear(id); void openApp(); });
+chrome.notifications.onClicked.addListener((id) => {
+  chrome.notifications.clear(id);
+  // The app, open or about to open, goes to the calendar when it sees this.
+  if (id.startsWith('event-')) void chrome.storage.local.set({ showCalendar: Date.now() });
+  void openApp();
+});
 void reopen();
 // An open native port keeps the worker alive, so new-mail notifications work with the app tab closed.
 chrome.runtime.onStartup.addListener(() => { engine(); });

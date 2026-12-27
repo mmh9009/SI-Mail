@@ -13,7 +13,7 @@ const me = { name: 'Me', address: 'me@example.com' };
 const seed = (): MockItem[] => [
   { id: 'm1', folder: 'inbox', subject: 'Old report', received: '2026-01-01T08:00:00Z', read: true, from: sara, to: [me], text: 'old  body\r\n text' },
   { id: 'm2/+=', folder: 'inbox', subject: 'تقرير <b> & "x"', received: '2026-01-02T08:00:00Z', flagged: true, verb: 104, from: { name: 'Legacy', address: '/O=ORG/CN=LEGACY' }, smtp: 'legacy@example.com', to: [me], text: 'report two' },
-  { id: 'mr', folder: 'inbox', element: 'MeetingRequest', subject: 'Meeting', received: '2026-01-03T08:00:00Z', from: sara, to: [me], html: '<p>Join</p>', text: 'Join' },
+  { id: 'mr', folder: 'inbox', element: 'MeetingRequest', subject: 'Meeting', received: '2026-01-03T08:00:00Z', from: sara, to: [me], html: '<p>Join</p>', text: 'Join', cc: [me], headers: { Precedence: 'bulk' } },
   {
     id: 'm4', folder: 'inbox', subject: 'With files', received: '2026-01-04T08:00:00Z', from: sara, to: [me, sara], text: '0012',
     html: '<p>1 &lt; 2 &amp;amp;</p><img src="cid:img1@x">', messageId: '<4@x>', references: '<1@x>\r\n <2@x>',
@@ -138,6 +138,7 @@ test('message list: order, paging and mapping', async (t) => {
   assert.equal(second.nextCursor, undefined);
   const [files, meeting, legacy] = first.items;
   assert.equal(files.preview, '0012');
+  assert.deepEqual([meeting.cc, files.cc], [[me], undefined]);
   assert.equal(meeting.seen, true);
   assert.equal(legacy.subject, 'تقرير <b> & "x"');
   assert.deepEqual(legacy.from, { name: 'Legacy', address: 'legacy@example.com' });
@@ -169,6 +170,7 @@ test('full message and attachments', async (t) => {
   assert.equal(m.html, '<p>1 &lt; 2 &amp;amp;</p><img src="cid:img1@x">');
   assert.equal(m.text, '0012');
   assert.equal(m.messageId, '<4@x>');
+  assert.deepEqual([m.automatic, (await provider.getMessage('inbox', 'mr')).automatic], [undefined, 'other']);
   assert.deepEqual(m.references, ['<1@x>', '<2@x>']);
   assert.deepEqual(m.to, [me, sara]);
   assert.deepEqual(m.attachments.map((a) => [a.filename, a.mime, a.contentId, a.inline]), [

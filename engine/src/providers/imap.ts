@@ -6,6 +6,7 @@ import type {
   AccountConfig, Address, AttachmentData, AttachmentInfo, FlagPatch, Folder, FolderRole, ListQuery,
   MessageFull, MessagePage, MessageRef, MessageSummary, OutgoingMessage, ServerEndpoint,
 } from '../../../shared/types.ts';
+import { automaticKind } from '../auto.ts';
 import { MailError, toMailError } from '../errors.ts';
 import { buildMime, mailOptions } from '../mime.ts';
 import type { MailProvider, NewMail } from './provider.ts';
@@ -194,6 +195,7 @@ export class ImapProvider implements MailProvider {
         html: parsed.html || undefined, text: parsed.text, attachments,
         hasAttachments: attachments.some((a) => !a.inline),
         messageId: parsed.messageId, references: refs ? (Array.isArray(refs) ? refs : [refs]) : [],
+        automatic: automaticKind(parsed.headerLines.map((h) => [h.key, h.line.slice(h.key.length + 1)])),
       };
     });
   }
@@ -395,7 +397,7 @@ function toSummary(m: FetchMessageObject, folderId: string, preview: string): Me
   const date = [env?.date, m.internalDate, 0].map((d) => new Date(d ?? NaN)).find((d) => !Number.isNaN(+d))!;
   return {
     id: String(m.uid), folderId, ...(env?.messageId ? { messageId: env.messageId } : {}), subject: env?.subject ?? '',
-    from: addrs(env?.from)[0] ?? { name: '', address: '' }, to: addrs(env?.to),
+    from: addrs(env?.from)[0] ?? { name: '', address: '' }, to: addrs(env?.to), ...(env?.cc?.length ? { cc: addrs(env.cc) } : {}),
     date: date.toISOString(), preview,
     seen: !!m.flags?.has('\\Seen'), flagged: !!m.flags?.has('\\Flagged'), answered: !!m.flags?.has('\\Answered'),
     hasAttachments: !!m.bodyStructure && hasAttachment(m.bodyStructure),

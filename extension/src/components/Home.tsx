@@ -1,13 +1,16 @@
 import { ChevronLeft, FileText, Inbox, Mail, ArrowUpDown } from 'lucide-react';
 import type { Folder, MessageSummary, TriageResult } from '../../../shared/types.ts';
+import { dayKey, at, addDays } from '../../../shared/calendar.ts';
+import { between, useCalendar } from '../calendar.ts';
 import { prefs, shortDate, t } from '../i18n.ts';
 import { label } from '../mail.ts';
 import { AllClear, dayPart, Sky } from './Art.tsx';
+import { EventRow } from './Calendar.tsx';
 import { Avatar, Btn } from './ui.tsx';
 
 interface Props {
   name: string; folders: Folder[]; items: MessageSummary[]; triage: Map<string, TriageResult>; sorting: boolean; canSort: boolean;
-  onPrioritize: () => void; onOpen: (m: MessageSummary) => void; onFolder: (id: string) => void; onUnread: () => void;
+  onPrioritize: () => void; onOpen: (m: MessageSummary) => void; onFolder: (id: string) => void; onUnread: () => void; onCalendar: () => void;
 }
 
 function greeting(): string {
@@ -16,7 +19,9 @@ function greeting(): string {
 }
 
 /** What the reading pane shows while no message is open. */
-export function Home({ name, folders, items, triage, sorting, canSort, onPrioritize, onOpen, onFolder, onUnread }: Props) {
+export function Home({ name, folders, items, triage, sorting, canSort, onPrioritize, onOpen, onFolder, onUnread, onCalendar }: Props) {
+  const midnight = at(dayKey(Date.now()));
+  const today = between(useCalendar(), +midnight, +addDays(midnight, 1)).slice(0, 4);
   const inbox = folders.find((f) => f.role === 'inbox'), drafts = folders.find((f) => f.role === 'drafts');
   const hot = items.filter((m) => ['urgent', 'action'].includes(triage.get(m.id)?.priority ?? ''));
   const urgent = hot.filter((m) => triage.get(m.id)!.priority === 'urgent').length;
@@ -37,6 +42,7 @@ export function Home({ name, folders, items, triage, sorting, canSort, onPriorit
         {inbox && <button className="stat b" onClick={() => onFolder(inbox.id)}><Inbox /><b>{inbox.total}</b><span>{t('في الوارد', 'In inbox')}</span></button>}
         {drafts && <button className="stat c" onClick={() => onFolder(drafts.id)}><FileText /><b>{drafts.total}</b><span>{t('مسودات', 'Drafts')}</span></button>}
       </section>
+      {!!today.length && <section className="next-up"><h2>{t('مواعيد اليوم', 'Today’s events')}</h2>{today.map((o) => <EventRow key={`${o.event.id}-${o.start}`} o={o} onOpen={onCalendar} />)}</section>}
       {!!next.length && <section className="next-up">
         <h2>{triage.size ? t('الأهم الآن', 'Most important now') : t('لم تقرأها بعد', 'Not read yet')}</h2>
         {next.map((m) => <button key={m.id} onClick={() => onOpen(m)}><Avatar a={m.from} /><span className="grow"><b className="ellipsis" dir="auto">{m.subject || t('(بدون موضوع)', '(no subject)')}</b><small className="ellipsis" dir="auto">{triage.get(m.id)?.reason || label(m.from)}</small></span><time>{shortDate(m.date)}</time><ChevronLeft size={16} className="muted flip" /></button>)}
