@@ -26,7 +26,7 @@ export const isDark = (): boolean => (prefs.theme === 'auto' ? matchMedia('(pref
 /** Both languages live at the call site; the app re-renders when the language changes. */
 export const t = (ar: string, en: string): string => (prefs.lang === 'ar' ? ar : en);
 
-const locale = () => (prefs.lang === 'ar' ? 'ar-EG-u-ca-gregory-nu-latn' : 'en-GB');
+export const locale = () => (prefs.lang === 'ar' ? 'ar-EG-u-ca-gregory-nu-latn' : 'en-GB');
 export function shortDate(iso: string): string {
   const d = new Date(iso), now = new Date();
   if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' });

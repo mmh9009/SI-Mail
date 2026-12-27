@@ -20,6 +20,8 @@ let imap: Awaited<ReturnType<typeof startImap>>, smtp: Awaited<ReturnType<typeof
 const hits: string[] = [];
 const tracker = http.createServer((q, r) => { hits.push(q.url!); r.end(); });
 const problems: string[] = [];
+/** What the stand-in model answers when asked for appointments */
+let found = '[]';
 const TOKEN = 'access-token';
 const signer = newKey();
 let oauth: Awaited<ReturnType<typeof startOAuth>>, decide: Awaited<ReturnType<typeof startDecide>>, updates: Awaited<ReturnType<typeof startUpdates>>, tokenSmtp: Awaited<ReturnType<typeof startSmtp>>;
@@ -33,7 +35,7 @@ before(async () => {
   [imap, smtp, ai] = await Promise.all([
     startImap([{ raw: mime({ from: 'Offers <news@shop.test>', subject: 'خصومات نهاية العام', date: 'Tue, 22 Dec 2026 07:00:00 +0300' }, trap, 'text/html; charset=utf-8') }], ['UIDPLUS', 'MOVE', 'XOAUTH2', 'SASL-IR'], TOKEN),
     startSmtp(),
-    startFakeAi((p) => (p.includes('<inbox>') ? '[{"n":1,"priority":"low","reason":"إعلان"},{"n":2,"priority":"urgent","reason":"تقرير مطلوب قبل الخميس"},{"n":3,"priority":"action","reason":"تأكيد موعد الزيارات"}]'
+    startFakeAi((p) => (p.includes('every meeting, appointment or deadline') ? found : p.includes('<inbox>') ? '[{"n":1,"priority":"low","reason":"إعلان"},{"n":2,"priority":"urgent","reason":"تقرير مطلوب قبل الخميس"},{"n":3,"priority":"action","reason":"تأكيد موعد الزيارات"}]'
       : p.includes('<email_thread>') ? 'Dear Sarah,\n\nWe can start next Sunday with 8 patients.\n\nBest regards,' : '- المرسل يطلب تأكيد بدء الزيارات المنزلية لـ 12 مريضًا.\n- الإجراء المطلوب: الرد بالتأكيد.')),
   ]);
   [oauth, updates, tokenSmtp, decide] = await Promise.all([startOAuth(USER, TOKEN), startUpdates(), startSmtp(TOKEN), startDecide((name, email) => {
@@ -348,6 +350,71 @@ test('organiser: marks on a message are found again, without asking the model', 
   assert.equal(decide.seen.length, sent);
   await org.locator('.found').click();
   await page.locator('.tagbar [aria-pressed=true]').getByText('شغال عليه').waitFor();
+});
+
+test('calendar: an appointment found in a message is kept, reminded of, and leads back to the message', async () => {
+  const day = new Date(); day.setMinutes(day.getMinutes() + 5);
+  const local = (d: Date) => new Date(+d - d.getTimezoneOffset() * 60_000).toISOString();
+  found = JSON.stringify([{ title: 'اجتماع المطالبات', day: local(day).slice(0, 10), time: local(day).slice(11, 16), place: 'قاعة 2' }]);
+  await page.locator('.msg').filter({ hasText: 'المطالبات المرفوضة' }).locator('.msg-main').click();
+  await page.locator('.decide').getByRole('button', { name: 'أضف للتقويم' }).click();
+  const form = page.locator('.event-editor');
+  await page.waitForFunction(() => document.querySelector<HTMLInputElement>('.event-editor input')?.value === 'اجتماع المطالبات');
+  assert.equal(await form.getByLabel('المكان أو الرابط').inputValue(), 'قاعة 2');
+  await shot('24-event');
+  await button('حفظ', '.event-editor').click();
+  await form.waitFor({ state: 'detached' });
+
+  // It starts in five minutes and the reminder is fifteen before, so it is due now.
+  const worker = ctx.serviceWorkers()[0]!;
+  const shown = () => worker.evaluate(async () => Object.keys(await chrome.notifications.getAll()).filter((k) => k.startsWith('event-')));
+  for (let i = 0; i < 100 && !(await shown()).length; i++) await page.waitForTimeout(200);
+  assert.equal((await shown()).length, 1);
+
+  await page.locator('.sidebar').getByRole('button', { name: /التقويم/ }).click();
+  const cal = page.locator('.calendar');
+  await cal.locator('.cell.today .bit').getByText('اجتماع المطالبات').waitFor();
+  await button('موعد جديد', '.calendar').click();
+  await form.getByLabel('العنوان').fill('جرد شهري');
+  await form.getByLabel('طوال اليوم').check();
+  await form.getByLabel('التكرار').selectOption('week');
+  await button('حفظ', '.event-editor').click();
+  await cal.locator('.bit.all').first().waitFor();
+  await shot('25-calendar');
+  await cal.locator('aside .event-row').filter({ hasText: 'جرد شهري' }).first().click();
+  await button('حذف', '.event-editor').click();
+  await cal.locator('.bit.all').first().waitFor({ state: 'detached' });
+  await cal.getByRole('button', { name: 'افتح الرسالة' }).click();
+  await page.locator('.decide').waitFor();
+  assert.match(await page.locator('.reader').innerText(), /المطالبات المرفوضة/);
+});
+
+test('colours: the list is tinted by who the mail is addressed to, and can be filtered by it', async () => {
+  await page.locator('.msg').first().waitFor();
+  await page.locator('.hue-bar button').first().waitFor();
+  await shot('26-colours');
+  const all = await page.locator('.msg').count();
+  const mine = page.locator('.hue-bar button').first();
+  await mine.click();
+  assert.equal(await mine.getAttribute('aria-pressed'), 'true');
+  assert.ok(await page.locator('.msg').count() <= all);
+  await mine.click();
+  assert.equal(await page.locator('.msg').count(), all);
+  await button('الإعدادات').click();
+  await button('ألوان القائمة').click();
+  await shot('27-colour-settings');
+  await button('التصنيف الفوري').click();
+  await page.getByLabel(/حوّل البريد المزعج تلقائيًا/).check();
+  await page.getByLabel(/حوّل المزعج إلى/).fill('security@example.test');
+  await button('حفظ واختبار').click();
+  await page.getByText('الموديل يعمل').waitFor();
+  await page.locator('.automation').scrollIntoViewIfNeeded();
+  await shot('28-automation');
+  await page.getByLabel(/حوّل البريد المزعج تلقائيًا/).uncheck();
+  await page.getByText('الموديل يعمل').waitFor({ state: 'detached' });
+  await button('حفظ واختبار').click();
+  await page.getByText('الموديل يعمل').waitFor();
+  await button('رجوع للبريد').click();
 });
 
 test('conversation: a reply shows the original with its files, and the original can be answered', async () => {

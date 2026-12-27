@@ -7,9 +7,10 @@ import type {
 import { myAddresses } from '../../shared/colors.ts';
 import { normalize, recordKey } from '../../shared/search.ts';
 import { decide, decidePriority, decisionModels, type DecideConnection } from './ai/decide.ts';
-import { autoReplyPrompt, buildPrompt, classifyPrompt, parseDecision, parseSmartQuery, parseTriage, queryPrompt, triagePrompt, type Prompt } from './ai/prompts.ts';
+import { autoReplyPrompt, buildPrompt, classifyPrompt, eventPrompt, parseDecision, parseEvents, parseSmartQuery, parseTriage, queryPrompt, triagePrompt, type Prompt } from './ai/prompts.ts';
 import { listModels, runAi, type AiConnection } from './ai/providers.ts';
 import { activeAutomation, activeRules, forwardBlocked, forwardMail, isEmail, replyBlocked, replyMail, replyTarget, ruleFor, unfinished, wantsAction } from './auto.ts';
+import { Calendar } from './calendar.ts';
 import { appConfig, VERSION, type AppConfig } from './config.ts';
 import { MailError } from './errors.ts';
 import { beginSignIn, TokenSource, type SignInFlow } from './oauth.ts';
@@ -24,6 +25,7 @@ import { extensionVersion, Updater } from './update.ts';
 const FIRST_UPDATE_CHECK_MS = 5_000;
 const UPDATE_CHECK_MS = 3_600_000;
 const FILES_CHECK_MS = 15_000;
+const REMINDER_CHECK_MS = 15_000;
 /** Messages examined per classify call */
 const CLASSIFY_PAGE = 10;
 /** Pages an automatic pass goes back, at most */
@@ -50,6 +52,7 @@ export class Engine {
   private providers = new Map<string, Promise<MailProvider>>();
   private streams = new Map<string, AbortController>();
   private records: Records;
+  private calendar: Calendar;
   private folders = new Map<string, Folder[]>();
   private sorting = new Set<string>();
   private again = new Set<string>();
@@ -60,6 +63,7 @@ export class Engine {
   private updater: Updater;
   private updateTimer?: NodeJS.Timeout;
   private filesTimer?: NodeJS.Timeout;
+  private reminderTimer?: NodeJS.Timeout;
 
   /** `base`: installation folder, when installed. */
   constructor(store: Store, vault: Vault, emit: Emit, { config = appConfig, base }: { config?: AppConfig; base?: string } = {}) {
@@ -68,6 +72,7 @@ export class Engine {
     this.updater = new Updater(config, base);
     this.store = store;
     this.records = new Records(store.dir);
+    this.calendar = new Calendar(store.dir);
     this.vault = vault;
     this.emit = emit;
   }
@@ -90,16 +95,36 @@ export class Engine {
     this.filesTimer.unref();
   }
 
+  private async locate(accountId: string, m: { folderId: string; id: string; messageId?: string }): Promise<{ folderId: string; id: string }> {
+    const p = await this.provider(accountId);
+    const same = (messageId?: string) => !m.messageId || messageId === m.messageId;
+    try { if (same((await p.getMessage(m.folderId, m.id)).messageId)) return { folderId: m.folderId, id: m.id }; } catch (e) { if ((e as MailError).code === 'network') throw e; }
+    // It moved: ask each folder for that Message-ID.
+    if (m.messageId) for (const f of await this.listFolders(accountId)) {
+      const id = await p.findByMessageId(f.id, m.messageId);
+      if (id) return { folderId: f.id, id };
+    }
+    throw new MailError('not_found', 'The message is no longer there');
+  }
+
+  private async remindDue(): Promise<void> {
+    const due = await this.calendar.due();
+    for (const { event: e, start } of due) this.emit('calendar.due', { title: e.title, start: new Date(start).toISOString(), allDay: !!e.allDay, place: e.place });
+  }
+
   /** Connects every account in the background so new-mail notifications work without opening the app. */
   async start(): Promise<void> {
     if (this.config.updateUrl) this.watchUpdates(FIRST_UPDATE_CHECK_MS);
     if (this.base) this.watchFiles();
+    this.reminderTimer = setInterval(() => void this.remindDue().catch(() => {}), REMINDER_CHECK_MS);
+    this.reminderTimer.unref();
     for (const a of (await this.store.get()).accounts) void this.provider(a.id).then(() => this.sortNew(a.id), () => {});
   }
 
   async stop(): Promise<void> {
     clearTimeout(this.updateTimer);
     clearInterval(this.filesTimer);
+    clearInterval(this.reminderTimer);
     for (const f of this.flows.values()) f.cancel();
     for (const s of this.streams.values()) s.abort();
     await Promise.allSettled([...this.providers.values()].map(async (p) => (await p).close()));
@@ -448,15 +473,9 @@ export class Engine {
     'records.locate': async ({ accountId, key }) => {
       const r = (await this.records.read()).items[key];
       if (!r || r.accountId !== accountId) throw new MailError('not_found', 'Not found');
-      const p = await this.provider(accountId);
-      const same = (messageId?: string) => !r.messageId || messageId === r.messageId;
-      try { if (same((await p.getMessage(r.folderId, r.id)).messageId)) return { folderId: r.folderId, id: r.id }; } catch (e) { if ((e as MailError).code === 'network') throw e; }
-      // It moved: ask each folder for that Message-ID.
-      if (r.messageId) for (const f of await this.listFolders(accountId)) {
-        const id = await p.findByMessageId(f.id, r.messageId);
-        if (id) { await this.records.move(key, f.id, id); return { folderId: f.id, id }; }
-      }
-      throw new MailError('not_found', 'The message is no longer there');
+      const at = await this.locate(accountId, r);
+      if (at.id !== r.id || at.folderId !== r.folderId) await this.records.move(key, at.folderId, at.id);
+      return at;
     },
     'records.ask': async ({ accountId, question }) => {
       const { items } = await this.records.read();
@@ -464,6 +483,20 @@ export class Engine {
       const q = parseSmartQuery(await this.answer(queryPrompt(question, new Date().toISOString().slice(0, 10), tags)));
       if (!q) throw new MailError('ai', 'The model returned an unreadable answer; try again');
       return q;
+    },
+
+    'calendar.list': () => this.calendar.list(),
+    'calendar.save': async ({ event }) => { const e = await this.calendar.save(event); this.emit('calendar.changed', null); return e; },
+    'calendar.remove': async ({ id }) => { await this.calendar.remove(id); this.emit('calendar.changed', null); return null; },
+    'calendar.locate': async ({ id }) => {
+      const mail = (await this.calendar.list()).find((e) => e.id === id)?.mail;
+      if (!mail) throw new MailError('not_found', 'Not found');
+      return this.locate(mail.accountId, mail);
+    },
+    'calendar.find': async ({ email }) => {
+      const found = parseEvents(await this.answer(eventPrompt(email, new Date(), Intl.DateTimeFormat().resolvedOptions().timeZone)));
+      if (!found) throw new MailError('ai', 'The model returned an unreadable answer; try again');
+      return found;
     },
 
     'update.check': () => this.updater.check(),

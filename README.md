@@ -9,8 +9,11 @@ SI-Mail is a desktop email client with a Chromium extension, a local Node.js mai
 ## Features
 
 - **Mail** — Manage multiple accounts, search and filter folders, handle attachments, save drafts, and get notifications for new mail.
-- **Writing and reading** — Use your own API key for Anthropic Claude, OpenAI, Google Gemini, or DeepSeek to summarize, translate, extract tasks, prioritize the inbox, and draft replies. You review and send messages from the composer.
-- **Optional classification** — Use TypeSafe Jev or OpenAI Decisions to label messages, surface potential phishing and deadlines, and suggest next steps.
+- **Writing and reading** — Use your own API key for Anthropic Claude, OpenAI, Google Gemini, or DeepSeek to summarize, translate, extract tasks, prioritize the inbox, and draft replies. You review and send messages from the composer, except for the automatic replies you set up yourself.
+- **Optional classification** — Use TypeSafe Jev or OpenAI Decisions to label messages, explain whether they are spam, surface potential phishing and deadlines, and suggest next steps. Add your own categories, such as one-time codes or meetings, and new mail is sorted into them.
+- **Automatic actions** — Forward spam to an address you choose, and answer new mail by rules you write ("if the message asks for a new service, reply with…"). Replies go out only when you are in **To**. Both are off by default.
+- **Colors** — Tint the message list by To, Cc, sender, category, priority, and more, and filter it by any color.
+- **Calendar and reminders** — Keep appointments with reminders and repetition, and create them from a message with the date filled in by AI. The calendar is stored on this computer and does not sync with other calendars. Reminders appear while the browser is running.
 - **Interface** — Use SI-Mail in English or Arabic, with light and dark themes. Open the command palette with `Ctrl+K` or `⌘K`.
 
 ## Install
@@ -75,8 +78,9 @@ The public configuration ships with empty OAuth fields. Configure a provider in 
 - **Mail connections.** The browser launches the local engine through Chromium Native Messaging. The engine connects directly to the configured mail servers. Google and Microsoft sign-in use OAuth with PKCE and a temporary loopback callback.
 - **Credentials.** The engine stores mail passwords, OAuth refresh tokens, and AI API keys in the operating system's credential store. Add accounts and API keys through SI-Mail's settings. Redact credentials from logs, screenshots, and issue reports.
 - **Message rendering.** Email HTML is sandboxed with scripts disabled. Remote images are blocked until you choose to load them.
-- **AI data sharing.** AI actions send relevant content to the selected provider. For example, summarization sends message text and inbox prioritization sends sender details, subject lines, and previews. When automatic classification is enabled, opening a message can send its content to the classification provider. Classification is off by default.
+- **AI data sharing.** AI actions send relevant content to the selected provider. For example, summarization sends message text and inbox prioritization sends sender details, subject lines, and previews. When automatic classification is enabled, opening a message can send its content to the classification provider. If you classify mail on arrival or turn on automatic actions, the text of every new inbox message is sent to that provider without opening it. Automatic replies worded by AI also send the message to your writing provider. Adding an event from a message sends its text there too. Classification and automatic actions are off by default.
 - **Fonts in sent mail.** Unless you choose Segoe UI in the composer, sent messages link to IBM Plex Sans Arabic on Google Fonts, so a recipient's mail program may load it from Google.
+- **Automatic mail.** Automatic replies skip spam, automated senders, mailing lists, and your own accounts. Each rule answers a sender at most once in 24 hours. Forwarded spam contains the text only, without attachments.
 - **Updates.** The local engine checks the published manifest and verifies each update package using the configured public signing key before installing it. By default, updates install by themselves while SI-Mail is closed, in a background tab, or untouched for five minutes, with no draft or settings open. The open message is restored afterwards. You can turn this off in **Settings → General**.
 
 ## Development
@@ -129,3 +133,5 @@ Pushing a version tag, such as `v0.3.1`, makes GitHub build both installers, ins
 بعدها تظهر صفحة مصوّرة: شغّل **وضع المطوّر** واسحب المجلد إلى صفحة الإضافات. يُفتح SI-Mail وحده لتضيف حساب بريدك، ثم تُثبَّت التحديثات تلقائيًا دون خطوات منك.
 
 تُحفظ كلمات المرور ومفاتيح API في خزنة النظام. عند استخدام ميزات الذكاء الاصطناعي، يرسل التطبيق المحتوى اللازم إلى المزوّد الذي اخترته. راجع [الخصوصية والأمان](#privacy-and-security) قبل تفعيل التصنيف التلقائي.
+
+من **الإعدادات ← التصنيف الفوري** يمكنك إضافة تصنيفاتك، وتحويل البريد المزعج تلقائيًا إلى عنوان محدد، وكتابة قواعد للرد التلقائي على الرسائل الموجّهة إليك في خانة «إلى». ومن **الإعدادات ← الألوان** تلوّن قائمة الرسائل. يحفظ **التقويم** مواعيدك على هذا الجهاز ويذكّرك بها طالما المتصفح يعمل، ولا يتزامن مع تقويمات أخرى.

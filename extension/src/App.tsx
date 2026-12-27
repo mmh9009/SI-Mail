@@ -1,11 +1,14 @@
 import {
-  Archive, Bot, Tags, CircleAlert, CircleCheck, Download, FileText, Flag, Folder as FolderIcon, FolderInput, Inbox, Mail, MailOpen, Menu as MenuIcon, Moon, PanelRightClose, Paperclip, Pencil, Pin, PinOff, RefreshCw, Reply, Search, Send, Settings as Gear, ShieldAlert, ArrowUpDown, Star, Sun, Trash2, UserPlus, Zap,
+  Archive, Bot, CalendarDays, Tags, CircleAlert, CircleCheck, Download, FileText, Flag, Folder as FolderIcon, FolderInput, Inbox, Mail, MailOpen, Menu as MenuIcon, Moon, PanelRightClose, Paperclip, Pencil, Pin, PinOff, RefreshCw, Reply, Search, Send, Settings as Gear, ShieldAlert, ArrowUpDown, Star, Sun, Trash2, UserPlus, Zap,
   type LucideIcon,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { addDays, at, dayKey } from '../../shared/calendar.ts';
 import { colorsOf, labelRules, myAddresses } from '../../shared/colors.ts';
 import { HOST_NAME, type AccountConfig, type ColorRule, type DecideView, type FlagPatch, type Folder, type FolderRole, type MailRecord, type MessageFull, type MessageSummary, type TriagePriority, type TicketStatus, type TriageResult } from '../../shared/types.ts';
+import { between, loadCalendar, useCalendar } from './calendar.ts';
 import { SentFlight } from './components/Art.tsx';
+import { Calendar, EventEditor, type EditorStart } from './components/Calendar.tsx';
 import { Composer, type ComposeStart } from './components/Composer.tsx';
 import { Home } from './components/Home.tsx';
 import { Organizer, RecordMarks } from './components/Organizer.tsx';
@@ -38,7 +41,7 @@ export function App({ onPrefs, resume }: { onPrefs: () => void; resume?: View })
   const reopenId = useRef(resume?.openId);
   /** Without a folder: wherever the user left that account. */
   const go = useCallback((accountId: string, folderId?: string) => {
-    setSettings(null); setNav(false); setOrganizing(false); setActive(accountId);
+    setSettings(null); setNav(false); setPane(null); setActive(accountId);
     if (folderId) setLastFolder((l) => ({ ...l, [accountId]: folderId }));
     if (prefs.account !== accountId) void savePrefs({ account: accountId });
   }, []);
@@ -46,16 +49,26 @@ export function App({ onPrefs, resume }: { onPrefs: () => void; resume?: View })
   const [toast, setToast] = useState<{ text: string; error?: boolean } | null>(null);
   const [compose, setCompose] = useState<(ComposeStart & { key: number }) | null>(null);
   const [nav, setNav] = useState(false);
-  const [organizing, setOrganizing] = useState(false);
+  /** What takes the place of the mailbox */
+  const [pane, setPane] = useState<'organizer' | 'calendar' | null>(null);
+  const [event, setEvent] = useState<EditorStart | null>(null);
+  const events = useCalendar();
   const [palette, setPalette] = useState(false);
   const [decide, setDecide] = useState<DecideView | null>(null);
   const takeDecide = useCallback((v: DecideView) => { setLabelTints(v.labels); setDecide(v); }, []);
   const update = useUpdate();
-  useIdleReport(!!compose || !!settings);
+  useIdleReport(!!compose || !!settings || !!event);
   useEffect(() => {
     const h = (e: KeyboardEvent) => { if (e.code === 'KeyK' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); setPalette((p) => !p); } };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
+  }, []);
+  useEffect(() => {
+    const show = (at: unknown) => { if (Number(at) > Date.now() - 30_000) { void chrome.storage.local.remove('showCalendar'); setSettings(null); setPane('calendar'); } };
+    const h = (c: Record<string, chrome.storage.StorageChange>) => show(c.showCalendar?.newValue);
+    void chrome.storage.local.get<{ showCalendar?: number }>('showCalendar').then((x) => show(x.showCalendar));
+    chrome.storage.onChanged.addListener(h);
+    return () => chrome.storage.onChanged.removeListener(h);
   }, []);
   const setPref = (p: Parameters<typeof savePrefs>[0]) => void savePrefs(p).then(onPrefs);
 
@@ -73,6 +86,7 @@ export function App({ onPrefs, resume }: { onPrefs: () => void; resume?: View })
     try {
       const list = await rpc('accounts.list');
       setAccounts(list); setDown('');
+      void loadCalendar().catch(() => {});
       rpc('decide.settings').then(takeDecide, () => {});
       if (!list.length) setSettings('accounts');
       for (const a of list) void loadFolders(a.id);
@@ -115,10 +129,13 @@ export function App({ onPrefs, resume }: { onPrefs: () => void; resume?: View })
     const ids = prefs.favoriteFolders[account.id] ?? [];
     setPref({ favoriteFolders: { ...prefs.favoriteFolders, [account.id]: ids.includes(id) ? ids.filter((f) => f !== id) : [...ids, id] } });
   };
+  const todayLeft = between(events, Date.now(), +addDays(at(dayKey(Date.now())), 1)).length;
   const dark = isDark();
   const commands: Command[] = [
     ...(account ? [{ label: t('رسالة جديدة', 'New message'), hint: 'C', icon: Pencil, run: () => openCompose({ mode: 'new', account }) }] : []),
-    ...(account ? [{ label: t('التصنيفات والبحث', 'Organise and search'), icon: Tags, run: () => { setSettings(null); setOrganizing(true); } }] : []),
+    ...(account ? [{ label: t('التصنيفات والبحث', 'Organise and search'), icon: Tags, run: () => { setSettings(null); setPane('organizer'); } }] : []),
+    { label: t('التقويم والتذكيرات', 'Calendar and reminders'), icon: CalendarDays, run: () => { setSettings(null); setPane('calendar'); } },
+    { label: t('موعد جديد', 'New event'), icon: CalendarDays, run: () => setEvent({}) },
     ...accounts.flatMap((a) => (folders[a.id] ?? []).map((f) => ({ label: folderName(f), hint: a.email, icon: f.role ? ICONS[f.role] : FolderIcon, run: () => go(a.id, f.id) }))),
     { label: t('إعدادات الذكاء الاصطناعي', 'AI settings'), icon: Bot, run: () => setSettings('ai') },
     { label: t('إعدادات التصنيف الفوري', 'Classification settings'), icon: Zap, run: () => setSettings('decide') },
@@ -134,7 +151,8 @@ export function App({ onPrefs, resume }: { onPrefs: () => void; resume?: View })
           <div className="brand"><img src="/logo.svg" width={34} height={34} alt="" /><b className="grow">SI-Mail</b>
             <Btn icon={PanelRightClose} variant="ghost" className="fold" title={prefs.rail ? t('توسيع القائمة', 'Expand sidebar') : t('طي القائمة', 'Collapse sidebar')} aria-expanded={!prefs.rail} onClick={() => setPref({ rail: !prefs.rail })} /></div>
           <Btn variant="primary" icon={Pencil} className="new" onClick={() => account && openCompose({ mode: 'new', account })}>{t('رسالة جديدة', 'New message')}</Btn>
-          {account && <button className={`nav organize ${organizing ? 'on' : ''}`} title={t('التصنيفات والبحث', 'Organise and search')} onClick={() => { setNav(false); setOrganizing(true); }}><Tags size={18} />{t('التصنيفات والبحث', 'Organise and search')}</button>}
+          {account && <button className={`nav organize ${pane === 'organizer' ? 'on' : ''}`} title={t('التصنيفات والبحث', 'Organise and search')} onClick={() => { setNav(false); setPane('organizer'); }}><Tags size={18} />{t('التصنيفات والبحث', 'Organise and search')}</button>}
+          <button className={`nav ${pane === 'calendar' ? 'on' : ''}`} title={t('التقويم', 'Calendar')} onClick={() => { setNav(false); setPane('calendar'); }}><CalendarDays size={18} /><span className="grow">{t('التقويم', 'Calendar')}</span>{todayLeft > 0 && <span className="count" title={t('مواعيد باقية اليوم', 'Events left today')}>{todayLeft}</span>}</button>
           {accounts.length > 1 && <AccountTabs accounts={accounts} active={account?.id} folders={folders} errors={folderErr} onPick={(id) => go(id)} />}
           {account && <nav className="scroll">
             <h3 dir="ltr" title={account.email}>{account.email}</h3>
@@ -143,7 +161,7 @@ export function App({ onPrefs, resume }: { onPrefs: () => void; resume?: View })
               <h3>{t('المفضلة', 'Favorites')}</h3>
               {favorites.map((f) => <FolderNav key={f.id} f={f} shortcut favorite onOpen={() => go(account.id, f.id)} onFavorite={() => toggleFavorite(f.id)} />)}
             </section>}
-            {list?.map((f) => <FolderNav key={f.id} f={f} current={!organizing && place?.folderId === f.id} favorite={favoriteIds.includes(f.id)}
+            {list?.map((f) => <FolderNav key={f.id} f={f} current={!pane && place?.folderId === f.id} favorite={favoriteIds.includes(f.id)}
               onOpen={() => go(account.id, f.id)} onFavorite={() => toggleFavorite(f.id)} />)}
           </nav>}
           <div className="foot">
@@ -153,15 +171,17 @@ export function App({ onPrefs, resume }: { onPrefs: () => void; resume?: View })
           </div>
         </aside>
         {nav && <div className="scrim" onClick={() => setNav(false)} />}
-        {organizing && account && list
-          ? <Organizer account={account} folders={list} onToast={say} onClose={() => setOrganizing(false)} onAiSettings={() => setSettings('ai')}
+        {pane === 'calendar' ? <Calendar onEdit={setEvent} onClose={() => setPane(null)} onToast={say} onOpenMail={(accountId, folderId, id) => { reopenId.current = id; go(accountId, folderId); }} />
+          : pane === 'organizer' && account && list
+          ? <Organizer account={account} folders={list} onToast={say} onClose={() => setPane(null)} onAiSettings={() => setSettings('ai')}
             onOpen={(folderId, id) => { reopenId.current = id; go(account.id, folderId); }} />
           : place && account && list
           ? <Mailbox key={`${place.accountId}/${place.folderId}`} place={place} account={account} folders={list} composing={!!compose} decide={decide} reopenId={reopenId}
-            onCompose={openCompose} onToast={say} onFolders={() => void loadFolders(place.accountId)} onNav={() => setNav(true)} onAiSettings={() => setSettings('ai')} onFolder={(folderId) => go(place.accountId, folderId)} />
+            onCompose={openCompose} onToast={say} onFolders={() => void loadFolders(place.accountId)} onNav={() => setNav(true)} onAiSettings={() => setSettings('ai')} onFolder={(folderId) => go(place.accountId, folderId)} onEvent={setEvent} onCalendar={() => setPane('calendar')} />
           : <div className="center grow list">{!(account && folderErr[account.id]) && <Spinner />}</div>}
       </>}
       {compose && <Composer key={compose.key} start={compose} accounts={accounts} onClose={() => setCompose(null)} onToast={say} onChanged={() => { void loadFolders(compose.account.id); window.dispatchEvent(new Event('si-refresh')); }} />}
+      {event && <EventEditor start={event} onClose={() => setEvent(null)} onToast={say} />}
       <SentFlight />
       {toast && <div className={`toast ${toast.error ? 'bad' : ''}`} role="status" onClick={() => setToast(null)}>{toast.error ? <CircleAlert size={20} /> : <CircleCheck size={20} />}{toast.text}</div>}
       {palette && <Palette commands={commands} onClose={() => setPalette(false)} onSearch={(q) => { setSettings(null); setTimeout(() => window.dispatchEvent(new CustomEvent('si-search', { detail: q }))); }} />}
@@ -213,9 +233,9 @@ function EngineDown({ message, onRetry }: { message: string; onRetry: () => void
     <small dir="ltr">{HOST_NAME}: {message}</small></div>;
 }
 
-interface BoxProps { /** Message to open once, after an update reloaded the app */ reopenId: { current?: string }; place: Place; account: AccountConfig; folders: Folder[]; composing: boolean; decide: DecideView | null; onCompose: (s: ComposeStart) => void; onToast: (s: string, e?: boolean) => void; onFolders: () => void; onNav: () => void; onAiSettings: () => void; onFolder: (id: string) => void }
+interface BoxProps { /** Message to open once, after an update reloaded the app */ reopenId: { current?: string }; place: Place; account: AccountConfig; folders: Folder[]; composing: boolean; decide: DecideView | null; onCompose: (s: ComposeStart) => void; onToast: (s: string, e?: boolean) => void; onFolders: () => void; onNav: () => void; onAiSettings: () => void; onFolder: (id: string) => void; onEvent: (e: EditorStart) => void; onCalendar: () => void }
 
-function Mailbox({ reopenId, place, account, folders, composing, decide, onCompose, onToast, onFolders, onNav, onAiSettings, onFolder }: BoxProps) {
+function Mailbox({ reopenId, place, account, folders, composing, decide, onCompose, onToast, onFolders, onNav, onAiSettings, onFolder, onEvent, onCalendar }: BoxProps) {
   const { accountId, folderId } = place;
   const folder = folders.find((f) => f.id === folderId);
   const [items, setItems] = useState<MessageSummary[]>([]);
@@ -350,7 +370,7 @@ function Mailbox({ reopenId, place, account, folders, composing, decide, onCompo
   // ---------- Keyboard ----------
   const keys = useRef<(e: KeyboardEvent) => void>(undefined);
   keys.current = (e) => {
-    if (composing || e.metaKey || e.ctrlKey || e.altKey || (e.target as Element).closest('input,textarea,select,[contenteditable="true"]')) return;
+    if (composing || document.querySelector('dialog[open]') || e.metaKey || e.ctrlKey || e.altKey || (e.target as Element).closest('input,textarea,select,[contenteditable="true"]')) return;
     const i = shown.findIndex((m) => m.id === openId);
     const act: Record<string, (() => void) | undefined> = {
       KeyJ: shown[i + 1] && (() => void open(shown[i + 1]!)), KeyK: i > 0 ? () => void open(shown[i - 1]!) : undefined,
@@ -396,11 +416,11 @@ function Mailbox({ reopenId, place, account, folders, composing, decide, onCompo
       </div>
     </section>
     <div className={`view ${openId ? 'open' : ''}`}>
-      {message ? <Reader key={message.id} decide={decide} me={account.email} accountId={accountId} message={message} folders={folders} onCompose={compose} onMailto={(address) => onCompose({ mode: 'new', account, to: [{ name: '', address }] })} onError={(s) => onToast(s, true)}
+      {message ? <Reader key={message.id} decide={decide} onEvent={(m) => onEvent({ from: { accountId, m } })} me={account.email} accountId={accountId} message={message} folders={folders} onCompose={compose} onMailto={(address) => onCompose({ mode: 'new', account, to: [{ name: '', address }] })} onError={(s) => onToast(s, true)}
         pinned={!!pinTime(message)} pinning={pinning.has(message.id)} onPin={() => void togglePin(message)}
         onFlag={() => void flag([message.id], { flagged: !message.flagged })} onUnread={() => { void flag([message.id], { seen: false }); setMessage(null); setOpenId(undefined); }}
         onDelete={() => remove([message.id])} onMove={(id) => move([message.id], id)} onClose={() => { setMessage(null); setOpenId(undefined); }} />
-        : openId ? <Skeleton rows={5} /> : <Home name={account.name} folders={folders} items={outgoing ? [] : items} triage={triage} sorting={sorting} canSort={folder?.role === 'inbox'} onPrioritize={() => void prioritize()} onOpen={(m) => void open(m)}
+        : openId ? <Skeleton rows={5} /> : <Home onCalendar={onCalendar} name={account.name} folders={folders} items={outgoing ? [] : items} triage={triage} sorting={sorting} canSort={folder?.role === 'inbox'} onPrioritize={() => void prioritize()} onOpen={(m) => void open(m)}
           onFolder={onFolder} onUnread={() => { if (folder?.role === 'inbox') setFilter('unread'); else onFolder(folders.find((f) => f.role === 'inbox')!.id); }} />}
     </div>
   </>;

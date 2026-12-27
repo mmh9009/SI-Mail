@@ -1,5 +1,5 @@
 import {
-  Archive, Flag, FolderInput, Forward, ListChecks, Languages, MailOpen, MessageCircleQuestion, Pin, PinOff, Printer,
+  Archive, CalendarPlus, Flag, FolderInput, Forward, ListChecks, Languages, MailOpen, MessageCircleQuestion, Pin, PinOff, Printer,
   Reply, ReplyAll, ShieldAlert, PenLine, Square, TextQuote, Trash2, X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -26,6 +26,7 @@ interface Props {
   pinned: boolean; pinning: boolean; onPin: () => void;
   onError: (s: string) => void;
   decide: DecideView | null;
+  onEvent: (m: MessageFull) => void;
 }
 
 export function Reader(p: Props) {
@@ -51,6 +52,7 @@ export function Reader(p: Props) {
         <Btn icon={Forward} onClick={() => p.onCompose('forward', m)}>{t('إعادة توجيه', 'Forward')}</Btn>
         <span className="toolbar-divider" aria-hidden />
         <Btn icon={p.pinned ? PinOff : Pin} className="reader-pin" aria-pressed={p.pinned} disabled={p.pinning} onClick={p.onPin}>{p.pinned ? t('إلغاء التثبيت', 'Unpin') : t('تثبيت', 'Pin')}</Btn>
+        <Btn icon={CalendarPlus} variant="ghost" title={t('أضف موعدًا من هذه الرسالة', 'Add an event from this message')} onClick={() => p.onEvent(m)} />
         {archive && <Btn icon={Archive} variant="ghost" onClick={() => p.onMove(archive.id)}>{t('أرشفة', 'Archive')}</Btn>}
         <Menu icon={FolderInput} title={t('نقل إلى', 'Move to')} labeled items={folders.filter((f) => f.id !== m.folderId).map((f) => ({ label: folderName(f), depth: f.depth, onPick: () => p.onMove(f.id) }))} />
         <Btn icon={Flag} variant="ghost" className={m.flagged ? 'flag-on' : ''} title={m.flagged ? t('إزالة العلم', 'Remove flag') : t('تمييز للمتابعة', 'Flag for follow-up')} aria-pressed={m.flagged} onClick={p.onFlag} />
@@ -63,7 +65,7 @@ export function Reader(p: Props) {
       <div className="scroll">
         <h1 dir="auto">{m.subject || t('(بدون موضوع)', '(no subject)')}</h1>
         {role !== 'drafts' && <TagBar key={`t-${m.id}`} accountId={p.accountId} m={m} onError={p.onError} />}
-        {(deciding || classified) && <DecisionCard key={`d-${m.id}`} accountId={p.accountId} m={m} auto={!!deciding?.auto} onTasks={() => setTasks((n) => n + 1)}
+        {(deciding || classified) && <DecisionCard key={`d-${m.id}`} accountId={p.accountId} m={m} auto={!!deciding?.auto} onEvent={() => p.onEvent(m)} onTasks={() => setTasks((n) => n + 1)}
           onReply={(notes) => p.onCompose('reply', m, { notes, tone: 'neutral', lang: 'auto' })} onArchive={archive && (() => p.onMove(archive.id))} onJunk={junk && (() => p.onMove(junk.id))} />}
         <AiCard key={`ai-${m.id}`} m={m} tasks={tasks} />
         {!thread.loading && role !== 'drafts' && <ReplyStatus key={`rs-${m.id}`} accountId={p.accountId} me={p.me} sentId={sentId} message={m} thread={thread.items} />}

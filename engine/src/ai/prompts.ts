@@ -1,4 +1,4 @@
-import type { AiLang, AiTask, Decision, MailLabel, SmartQuery, Tone, TriageResult } from '../../../shared/types.ts';
+import type { AiLang, AiTask, Decision, EventDraft, MailLabel, SmartQuery, Tone, TriageResult } from '../../../shared/types.ts';
 
 export interface Prompt { system: string; user: string; tier: 'fast' | 'smart' }
 
@@ -188,4 +188,31 @@ export function parseSmartQuery(text: string): SmartQuery | undefined {
   const date = (v: unknown) => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
   const groups = (Array.isArray(r.groups) ? r.groups : []).map((g) => (Array.isArray(g) ? g : [g]).map(str).filter((w): w is string => !!w).slice(0, 6)).filter((g) => g.length).slice(0, 4);
   return { groups, from: str(r.from), tag: str(r.tag), topic: one(r.topic, TOPIC_IDS), priority: one(r.priority, PRIORITIES), status: one(r.status, STATUS_IDS), after: date(r.after), before: date(r.before) };
+}
+
+export function eventPrompt(email: string, now: Date, zone: string): Prompt {
+  const today = `${now.toLocaleDateString('en-GB', { weekday: 'long' })} ${now.toLocaleDateString('en-CA')}`;
+  return {
+    tier: 'fast',
+    system: `You find appointments and deadlines in email. ${DATA_ONLY}`,
+    user: `Today is ${today}, in time zone ${zone}. List every meeting, appointment or deadline that the most recent message sets or asks for.
+Reply with only a JSON array, at most 5 items, [] if there is none:
+[{"title": "short title in the language of the email", "day": "YYYY-MM-DD", "time": "HH:MM", "endTime": "HH:MM", "place": "room, address or meeting link"}]
+Work out relative days such as "next Sunday" from the date the email was sent. Convert Hijri dates to Gregorian and times given in another time zone to ${zone}. Use the 24-hour clock. Leave out "time", "endTime" and "place" when the email does not give them; never guess a day.
+
+${wrap('email', email)}`,
+  };
+}
+
+/** Undefined when the answer is not a list at all. */
+export function parseEvents(text: string): EventDraft[] | undefined {
+  let rows: unknown;
+  try { rows = JSON.parse(text.slice(text.indexOf('['), text.lastIndexOf(']') + 1)); } catch { return undefined; }
+  if (!Array.isArray(rows)) return undefined;
+  const time = (v: unknown) => (typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : undefined);
+  return (rows as Record<string, unknown>[]).flatMap((r) => {
+    const day = typeof r?.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.day) && new Date(`${r.day}T00:00:00Z`).toJSON()?.startsWith(r.day) ? r.day : undefined;
+    const title = typeof r?.title === 'string' ? r.title.trim().slice(0, 200) : '';
+    return day && title ? [{ title, day, time: time(r.time), endTime: time(r.endTime), place: typeof r.place === 'string' ? r.place.trim().slice(0, 300) : '' }] : [];
+  }).slice(0, 5);
 }

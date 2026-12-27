@@ -270,6 +270,30 @@ export interface ColorRule {
   value?: string;
 }
 
+// ---------- Calendar ----------
+export interface CalendarEvent {
+  /** '' = new */
+  id: string;
+  title: string;
+  /** ISO 8601; local midnight for all-day events */
+  start: string;
+  end: string;
+  allDay?: boolean;
+  repeat?: 'day' | 'week' | 'month' | 'year';
+  place: string;
+  note: string;
+  /** Minutes before the start; negative = after it (09:00 of an all-day event); null = no reminder */
+  remind: number | null;
+  /** The message it came from */
+  mail?: { accountId: string; folderId: string; id: string; messageId?: string; subject: string };
+  /** Set by the engine */
+  saved: string;
+  /** Start of the last occurrence that was announced */
+  reminded?: string;
+}
+/** An appointment the model found in a message, in local time. */
+export interface EventDraft { title: string; day: string; time?: string; endTime?: string; place: string }
+
 // ---------- Updates ----------
 export interface UpdateStatus {
   /** false = no update address was built into this copy */
@@ -333,6 +357,13 @@ export interface Rpc {
   'decide.save': [{ settings: DecideSettings; keys: Partial<Record<DecideProviderId, string>> }, DecideView];
   'decide.models': [{ provider: DecideProviderId }, string[]];
   'decide.email': [{ email: string }, Decision];
+  'calendar.list': [undefined, CalendarEvent[]];
+  'calendar.save': [{ event: CalendarEvent }, CalendarEvent];
+  'calendar.remove': [{ id: string }, null];
+  /** Where the message behind an event is now */
+  'calendar.locate': [{ id: string }, { folderId: string; id: string }];
+  /** Appointments and deadlines a message mentions. Nothing is saved. */
+  'calendar.find': [{ email: string }, EventDraft[]];
   'update.check': [undefined, UpdateStatus];
   /** Replaces the installed files; the extension must reload afterwards */
   'update.install': [undefined, { version: string }];
@@ -346,6 +377,8 @@ export interface EngineEvents {
   'records.changed': { accountId: string };
   'ai.delta': { streamId: string; text: string };
   'mail.new': { accountId: string; folderId: string; count: number; latest?: { from: string; subject: string } };
+  'calendar.changed': null;
+  'calendar.due': { title: string; start: string; allDay: boolean; place: string };
   'update.available': UpdateStatus;
   /** Another browser or an installer replaced the files on disk */
   'files.changed': { version: string };

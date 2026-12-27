@@ -1,4 +1,4 @@
-import { Archive, Bot, CalendarCheck, CalendarClock, Check, HeartPulse, ListChecks, Plus, RefreshCw, Reply, ShieldAlert, ShieldCheck, Tag, ThumbsDown, ThumbsUp, Trash2, Zap } from 'lucide-react';
+import { Archive, Bot, CalendarCheck, CalendarClock, CalendarPlus, Check, HeartPulse, ListChecks, Plus, RefreshCw, Reply, ShieldAlert, ShieldCheck, Tag, ThumbsDown, ThumbsUp, Trash2, Zap } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { LABEL_COLORS, labelColor } from '../../../shared/colors.ts';
 import { SPAM_SIGNS } from '../../../shared/text.ts';
@@ -16,9 +16,9 @@ const SETTLE_MS = 500;
 
 interface CardProps {
   accountId: string; m: MessageFull; auto: boolean;
-  onReply: (notes: string) => void; onTasks: () => void; onArchive?: () => void; onJunk?: () => void;
+  onReply: (notes: string) => void; onTasks: () => void; onEvent: () => void; onArchive?: () => void; onJunk?: () => void;
 }
-export function DecisionCard({ accountId, m, auto, onReply, onTasks, onArchive, onJunk }: CardProps) {
+export function DecisionCard({ accountId, m, auto, onReply, onTasks, onEvent, onArchive, onJunk }: CardProps) {
   useRecords();
   const record = recordFor(accountId, m), stored = record?.decision;
   const [fresh, setD] = useState<Decision>();
@@ -65,6 +65,7 @@ export function DecisionCard({ accountId, m, auto, onReply, onTasks, onArchive, 
     <div className="row"><span className="muted">{t('المقترح', 'Suggested')}: <b>{next ? nextNames()[next] : t('غير محدد', 'Unclear')}</b></span>
       {next === 'approve' && <><Btn icon={ThumbsUp} onClick={() => onReply(t('موافق', 'Approved'))}>{t('موافق', 'Approve')}</Btn><Btn icon={ThumbsDown} onClick={() => onReply(t('نعتذر، غير موافق', 'Sorry, declined'))}>{t('اعتذار', 'Decline')}</Btn></>}
       {next === 'schedule' && <Btn icon={CalendarCheck} onClick={() => onReply(t('أؤكد الموعد المذكور', 'I confirm the proposed date'))}>{t('أكّد الموعد', 'Confirm date')}</Btn>}
+      {next !== 'junk' && (next === 'schedule' || d.deadline || d.topic === 'meeting') && <Btn icon={CalendarPlus} onClick={onEvent}>{t('أضف للتقويم', 'Add to calendar')}</Btn>}
       {(next === 'task' || d.deadline) && <Btn icon={ListChecks} onClick={onTasks}>{t('استخرج المهام', 'List the tasks')}</Btn>}
       {wantsReply && <Btn icon={Reply} onClick={() => onReply('')}>{t('جهّز ردًا', 'Draft a reply')}</Btn>}
       {onArchive && (next === 'archive' || d.priority === 'low') && next !== 'junk' && <Btn icon={Archive} onClick={onArchive}>{t('أرشفة', 'Archive')}</Btn>}
