@@ -142,6 +142,8 @@ test('message list: order, paging and mapping', async (t) => {
   assert.equal(legacy.subject, 'تقرير <b> & "x"');
   assert.deepEqual(legacy.from, { name: 'Legacy', address: 'legacy@example.com' });
   assert.ok(legacy.flagged && legacy.answered && !legacy.seen);
+  assert.deepEqual(await provider.getSummaries('inbox', ['gone', 'm1']), second.items);
+  assert.deepEqual(await provider.getSummaries('sentitems', ['m1']), []);
   await assert.rejects(provider.listMessages({ folderId: 'nope', limit: 3 }), code('not_found'));
   clean(mock);
 });

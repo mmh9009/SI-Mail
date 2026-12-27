@@ -118,6 +118,35 @@ test('prioritise the inbox', async () => {
   await shot('3b-home');
 });
 
+test('pin a message and favorite a folder, reload, and undo both', async () => {
+  const first = page.locator('.msg').first();
+  const older = page.locator('.msg', { hasText: 'Updated price list' });
+  const pin = older.getByRole('button', { name: 'تثبيت أعلى القائمة' });
+  await pin.hover();
+  await page.locator('.tooltip', { hasText: 'تثبيت أعلى القائمة' }).waitFor();
+  await page.keyboard.press('Escape');
+  await page.locator('.tooltip').waitFor({ state: 'detached' });
+  await older.locator('.msg-main').focus();
+  await page.keyboard.press('Tab');
+  await page.locator('.tooltip', { hasText: 'تثبيت أعلى القائمة' }).waitFor();
+  await pin.click();
+  await page.locator('.group.pinned').waitFor();
+  assert.match(await first.innerText(), /Updated price list/);
+  await button('إضافة إلى المفضلة (الوارد)').click();
+  const favorites = page.getByRole('region', { name: 'المجلدات المفضلة' });
+  await favorites.getByRole('button', { name: 'الوارد', exact: true }).waitFor();
+  await page.reload({ waitUntil: 'commit' });
+  await page.locator('.group.pinned').waitFor({ timeout: 30_000 });
+  assert.match(await first.innerText(), /Updated price list/);
+  await favorites.getByRole('button', { name: 'إزالة من المفضلة (الوارد)' }).click();
+  await favorites.waitFor({ state: 'detached' });
+  await older.locator('.msg-main').click();
+  await button('إلغاء التثبيت', '.toolbar').click();
+  await page.locator('.group.pinned').waitFor({ state: 'detached' });
+  assert.doesNotMatch(await first.innerText(), /Updated price list/);
+  await button('إغلاق الرسالة', '.toolbar').click();
+});
+
 test('open a hostile HTML message safely, summarise it', async () => {
   await page.locator('.msg', { hasText: 'Updated price list' }).locator('.msg-main').click();
   const body = page.frameLocator('iframe.mail-body');
@@ -261,7 +290,7 @@ test('new mail appears by itself; delete moves it to trash; UI works in English'
   await page.getByRole('heading', { name: 'Home Care' }).waitFor();
   await button('Collapse sidebar').click();
   await shot('9-rail-empty');
-  await page.locator('.sidebar .nav[title="Inbox"]').click();
+  await button('Inbox', '.sidebar').click();
   await page.setViewportSize({ width: 420, height: 800 });
   await shot('7-narrow');
   assert.deepEqual(problems, []);
@@ -322,7 +351,7 @@ test('organiser: marks on a message are found again, without asking the model', 
 });
 
 test('conversation: a reply shows the original with its files, and the original can be answered', async () => {
-  await page.locator('.sidebar .nav[title="المرسل"]').click();
+  await button('المرسل', '.sidebar').click();
   await page.locator('.msg').filter({ hasText: 'Updated price list' }).first().locator('.msg-main').click();
   const older = page.locator('.convo-item').first();
   await older.locator('.files').getByText('prices.pdf').waitFor();
@@ -336,7 +365,7 @@ test('conversation: a reply shows the original with its files, and the original 
   await older.getByRole('button', { name: 'رد', exact: true }).click();
   await page.locator('.composer').getByText('sarah@partner.test').or(page.locator('.composer .chip[title="sarah@partner.test"]')).first().waitFor();
   await button('إغلاق', '.composer').click();
-  await page.locator('.sidebar .nav[title="الوارد"]').click();
+  await button('الوارد', '.sidebar').click();
   // From the original, my own reply is in sight and says whom it went to.
   await page.locator('.msg').filter({ hasText: 'Updated price list' }).locator('.msg-main').click();
   await page.locator('.reply-status .done').filter({ hasText: 'رددت على Sarah Al-Qahtani' }).waitFor();

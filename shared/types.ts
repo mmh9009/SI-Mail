@@ -86,12 +86,15 @@ export interface ListQuery {
   search?: string;
   unreadOnly?: boolean;
   flaggedOnly?: boolean;
+  /** Include matching pinned messages outside the first page. */
+  includePinned?: boolean;
 }
 export interface MessagePage {
   items: MessageSummary[];
   nextCursor?: string;
   /** What is remembered about these messages, by message id */
   records?: Record<string, MailRecord>;
+  pinned?: MessageSummary[];
 }
 export interface FlagPatch { seen?: boolean; flagged?: boolean; answered?: boolean }
 
@@ -178,6 +181,8 @@ export interface MailRecord {
   date: string;
   preview: string;
   answered?: boolean;
+  /** ISO 8601, set when the message was pinned. */
+  pinnedAt?: string;
   /** The model's verdict, kept so it is paid for once */
   decision?: Decision;
   status?: TicketStatus;
@@ -189,7 +194,7 @@ export interface MailRecord {
   note: string;
 }
 /** Omitted = unchanged, null or '' = cleared */
-export type RecordPatch = { [K in 'decision' | 'status' | 'priority' | 'tags' | 'who' | 'note']?: MailRecord[K] | null };
+export type RecordPatch = { [K in 'decision' | 'status' | 'priority' | 'tags' | 'who' | 'note' | 'pinnedAt']?: MailRecord[K] | null };
 export interface SmartQuery {
   /** Every group must match; any word inside a group will do */
   groups: string[][];
@@ -275,7 +280,7 @@ export type RpcParams<M extends RpcMethod> = Rpc[M][0];
 export type RpcResult<M extends RpcMethod> = Rpc[M][1];
 
 export interface EngineEvents {
-  /** New mail was classified in the background */
+  /** A pin changed or new mail was classified in the background */
   'records.changed': { accountId: string };
   'ai.delta': { streamId: string; text: string };
   'mail.new': { accountId: string; folderId: string; count: number; latest?: { from: string; subject: string } };

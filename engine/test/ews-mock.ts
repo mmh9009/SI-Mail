@@ -341,14 +341,14 @@ export class EwsMock {
     const xml = list.slice(offset, end).map((i) => this.itemXml(i, false)).join('');
     return [`<m:RootFolder IndexedPagingOffset="${Math.min(end, list.length)}" TotalItemsInView="${list.length}" IncludesLastItemInRange="${end >= list.length}"><t:Items>${xml}</t:Items></m:RootFolder>`];
   }
-  private itemXml(i: MockItem, full: boolean): string {
+  private itemXml(i: MockItem, full: boolean, preview = !full): string {
     const name = i.element ?? 'Message';
     const attachments = (i.attachments ?? []).map((a) => this.attachmentXml(a, false)).join('');
-    return `<t:${name}><t:ItemId Id="${x(i.id)}" ChangeKey="ck"/>${tag('Subject', i.subject)}`
+    return `<t:${name}><t:ItemId Id="${x(i.id)}" ChangeKey="ck"/><t:ParentFolderId Id="${x(i.folder)}"/>${tag('Subject', i.subject)}`
       + (full ? `<t:Body BodyType="HTML">${x(i.html ?? '')}</t:Body>${attachments ? `<t:Attachments>${attachments}</t:Attachments>` : ''}` : '')
       + `${tag('DateTimeReceived', i.received)}${tag('IsDraft', !!i.draft)}${tag('DisplayTo', (i.to ?? []).map((a) => a.name).join('; '))}${tag('HasAttachments', !!i.attachments?.length)}`
       + `${i.verb ? property('0x1081', 'Integer', i.verb) : ''}${i.smtp ? property('0x5D02', 'String', i.smtp) : ''}<t:Flag>${tag('FlagStatus', i.flagged ? 'Flagged' : 'NotFlagged')}</t:Flag>`
-      + (full ? tag('TextBody', i.text) : tag('Preview', i.text))
+      + (full ? tag('TextBody', i.text) : '') + (preview ? tag('Preview', i.text) : '')
       + (full && i.to ? `<t:ToRecipients>${i.to.map(mailbox).join('')}</t:ToRecipients>` : '')
       + (full && i.bcc?.length ? `<t:BccRecipients>${i.bcc.map((b) => mailbox({ name: '', address: b })).join('')}</t:BccRecipients>` : '')
       + (i.from ? `<t:From>${mailbox(full ? i.from : { name: i.from.name })}</t:From>` : '')
@@ -366,7 +366,10 @@ export class EwsMock {
       return item ? fn(item, ref) : { error: 'ErrorItemNotFound' };
     });
   }
-  onGetItem(el: El) { return this.each(kid(el, 'm:ItemIds')!.kids, (i) => `<m:Items>${this.itemXml(i, true)}</m:Items>`); }
+  onGetItem(el: El) {
+    const preview = descendants(el, 't:FieldURI').some((f) => f.attrs.FieldURI === 'item:Preview');
+    return this.each(kid(el, 'm:ItemIds')!.kids, (i) => `<m:Items>${this.itemXml(i, true, preview)}</m:Items>`);
+  }
   onGetAttachment(el: El) {
     return kid(el, 'm:AttachmentIds')!.kids.map((ref) => {
       const a = this.items.flatMap((i) => i.attachments ?? []).find((z) => z.id === ref.attrs.Id);

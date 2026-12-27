@@ -1,8 +1,8 @@
 import {
-  Archive, Bot, Tags, CircleAlert, CircleCheck, Download, FileText, Flag, Folder as FolderIcon, FolderInput, Inbox, Mail, MailOpen, Menu as MenuIcon, Moon, PanelRightClose, Paperclip, Pencil, RefreshCw, Reply, Search, Send, Settings as Gear, ShieldAlert, ArrowUpDown, Sun, Trash2, UserPlus, Zap,
+  Archive, Bot, Tags, CircleAlert, CircleCheck, Download, FileText, Flag, Folder as FolderIcon, FolderInput, Inbox, Mail, MailOpen, Menu as MenuIcon, Moon, PanelRightClose, Paperclip, Pencil, Pin, PinOff, RefreshCw, Reply, Search, Send, Settings as Gear, ShieldAlert, ArrowUpDown, Star, Sun, Trash2, UserPlus, Zap,
   type LucideIcon,
 } from 'lucide-react';
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { HOST_NAME, type AccountConfig, type DecideView, type FlagPatch, type Folder, type FolderRole, type MailRecord, type MessageFull, type MessageSummary, type TriagePriority, type TicketStatus, type TriageResult } from '../../shared/types.ts';
 import { SentFlight } from './components/Art.tsx';
 import { Composer, type ComposeStart } from './components/Composer.tsx';
@@ -106,6 +106,13 @@ export function App({ onPrefs, resume }: { onPrefs: () => void; resume?: View })
   const list = account && folders[account.id];
   const folder = list && (list.find((f) => f.id === lastFolder[account.id]) ?? list.find((f) => f.role === 'inbox') ?? list[0]);
   const place: Place | null = folder ? { accountId: account.id, folderId: folder.id } : null;
+  const favoriteIds = account ? prefs.favoriteFolders[account.id] ?? [] : [];
+  const favorites = favoriteIds.flatMap((id) => list?.find((f) => f.id === id) ?? []);
+  const toggleFavorite = (id: string) => {
+    if (!account) return;
+    const ids = prefs.favoriteFolders[account.id] ?? [];
+    setPref({ favoriteFolders: { ...prefs.favoriteFolders, [account.id]: ids.includes(id) ? ids.filter((f) => f !== id) : [...ids, id] } });
+  };
   const dark = isDark();
   const commands: Command[] = [
     ...(account ? [{ label: t('رسالة جديدة', 'New message'), hint: 'C', icon: Pencil, run: () => openCompose({ mode: 'new', account }) }] : []),
@@ -130,13 +137,12 @@ export function App({ onPrefs, resume }: { onPrefs: () => void; resume?: View })
           {account && <nav className="scroll">
             <h3 dir="ltr" title={account.email}>{account.email}</h3>
             {folderErr[account.id] ? <div className="error small">{folderErr[account.id]} <button className="linkish" onClick={() => void loadFolders(account.id)}>{t('إعادة المحاولة', 'Retry')}</button></div> : !list && <Spinner />}
-            {list?.map((f) => {
-              const Icon = f.role ? ICONS[f.role] : FolderIcon;
-              const here = !organizing && place?.folderId === f.id;
-              return <button key={f.id} title={folderName(f)} className={`nav ${here ? 'on' : ''}`} aria-current={here || undefined} style={{ paddingInlineStart: 12 + f.depth * 16 }} onClick={() => go(account.id, f.id)}>
-                <Icon size={18} /><span className="grow ellipsis"><bdi>{folderName(f)}</bdi></span>
-                {(f.role === 'drafts' ? f.total : f.unread) > 0 && <span className={`count ${f.role === 'inbox' ? 'hot' : ''}`}>{f.role === 'drafts' ? f.total : f.unread}</span>}</button>;
-            })}
+            {!!favorites.length && <section className="favorites" aria-label={t('المجلدات المفضلة', 'Favorite folders')}>
+              <h3>{t('المفضلة', 'Favorites')}</h3>
+              {favorites.map((f) => <FolderNav key={f.id} f={f} shortcut favorite onOpen={() => go(account.id, f.id)} onFavorite={() => toggleFavorite(f.id)} />)}
+            </section>}
+            {list?.map((f) => <FolderNav key={f.id} f={f} current={!organizing && place?.folderId === f.id} favorite={favoriteIds.includes(f.id)}
+              onOpen={() => go(account.id, f.id)} onFavorite={() => toggleFavorite(f.id)} />)}
           </nav>}
           <div className="foot">
             <button className="nav" title={t('الإعدادات', 'Settings')} onClick={() => setSettings('general')}><Gear size={18} />{t('الإعدادات', 'Settings')}</button>
@@ -159,6 +165,20 @@ export function App({ onPrefs, resume }: { onPrefs: () => void; resume?: View })
       {palette && <Palette commands={commands} onClose={() => setPalette(false)} onSearch={(q) => { setSettings(null); setTimeout(() => window.dispatchEvent(new CustomEvent('si-search', { detail: q }))); }} />}
     </div>
   );
+}
+
+function FolderNav({ f, shortcut, current, favorite, onOpen, onFavorite }: { f: Folder; shortcut?: boolean; current?: boolean; favorite: boolean; onOpen: () => void; onFavorite: () => void }) {
+  const Icon = f.role ? ICONS[f.role] : FolderIcon;
+  const name = folderName(f);
+  const count = f.role === 'drafts' ? f.total : f.unread;
+  const action = favorite ? t('إزالة من المفضلة', 'Remove from favorites') : t('إضافة إلى المفضلة', 'Add to favorites');
+  return <div className={`folder-nav ${current ? 'current' : ''}`}>
+    <button type="button" data-tooltip={name} className={`nav ${current ? 'on' : ''}`} aria-label={name} aria-current={current || undefined} style={{ paddingInlineStart: 12 + (shortcut ? 0 : f.depth * 16) }} onClick={onOpen}>
+      <Icon size={18} /><span className="grow ellipsis"><bdi>{name}</bdi></span>
+      {count > 0 && <span className={`count ${f.role === 'inbox' ? 'hot' : ''}`}>{count}</span>}
+    </button>
+    <Btn icon={Star} className="folder-star" variant="ghost" title={action} aria-label={`${action} (${name})`} aria-pressed={favorite} onClick={onFavorite} />
+  </div>;
 }
 
 /** One letter per account; accounts that share it also show the first letter of their domain, then a number. */
@@ -197,6 +217,8 @@ function Mailbox({ reopenId, place, account, folders, composing, decide, onCompo
   const { accountId, folderId } = place;
   const folder = folders.find((f) => f.id === folderId);
   const [items, setItems] = useState<MessageSummary[]>([]);
+  const [pinned, setPinned] = useState<MessageSummary[]>([]);
+  const [pinning, setPinning] = useState(new Set<string>());
   const [cursor, setCursor] = useState<string>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -217,9 +239,10 @@ function Mailbox({ reopenId, place, account, folders, composing, decide, onCompo
     const mine = ++request.current;
     setLoading(true); setError('');
     try {
-      const page = await rpc('mail.list', { accountId, query: { folderId, limit: PAGE, cursor: from, removed: from ? removed.current : undefined, search: search || undefined, unreadOnly: filter === 'unread' || undefined, flaggedOnly: filter === 'flagged' || undefined } });
+      const page = await rpc('mail.list', { accountId, query: { folderId, limit: PAGE, cursor: from, removed: from ? removed.current : undefined, search: search || undefined, unreadOnly: filter === 'unread' || undefined, flaggedOnly: filter === 'flagged' || undefined, includePinned: !from && !search } });
       if (mine !== request.current) return;
       setItems((cur) => (from ? [...cur, ...page.items.filter((m) => !cur.some((c) => c.id === m.id))] : page.items));
+      if (!from) setPinned(page.pinned ?? []);
       setCursor(page.nextCursor);
       takeRecords(page.records);
       removed.current = 0;
@@ -235,13 +258,29 @@ function Mailbox({ reopenId, place, account, folders, composing, decide, onCompo
   useEffect(() => { const f = (e: Event) => { setFilter('all'); setQuery((e as CustomEvent<string>).detail); }; window.addEventListener('si-search', f); return () => window.removeEventListener('si-search', f); }, []);
 
   const patchLocal = (ids: string[], p: FlagPatch) => {
-    setItems((l) => l.map((m) => (ids.includes(m.id) ? { ...m, ...p } : m)));
+    const patch = (list: MessageSummary[]) => list.map((m) => (ids.includes(m.id) ? { ...m, ...p } : m));
+    setItems(patch);
+    setPinned(patch);
     setMessage((m) => (m && ids.includes(m.id) ? { ...m, ...p } : m));
   };
   const flag = async (ids: string[], p: FlagPatch) => {
     patchLocal(ids, p);
-    if ((filter === 'unread' && p.seen) || (filter === 'flagged' && p.flagged === false)) removed.current += ids.length;
+    if ((filter === 'unread' && p.seen) || (filter === 'flagged' && p.flagged === false)) removed.current += items.filter((m) => ids.includes(m.id)).length;
     try { await rpc('mail.flag', { accountId, folderId, ids, patch: p }); if (p.seen !== undefined) onFolders(); } catch (e) { onToast(errorText(e), true); void load(); }
+  };
+  const togglePin = async (m: MessageSummary) => {
+    if (pinning.has(m.id)) return;
+    const pinnedAt = recordFor(accountId, m)?.pinnedAt ? null : new Date().toISOString();
+    setPinning((current) => new Set(current).add(m.id));
+    try {
+      await saveRecord(accountId, m, { pinnedAt });
+      setPinned((current) => pinnedAt ? [m, ...current.filter((x) => x.id !== m.id)] : current.filter((x) => x.id !== m.id));
+      if (!pinnedAt && !items.some((x) => x.id === m.id)) {
+        setChecked((current) => new Set([...current].filter((id) => id !== m.id)));
+      }
+      onToast(pinnedAt ? t('ثُبّتت الرسالة', 'Message pinned') : t('أُلغي تثبيت الرسالة', 'Message unpinned'));
+    } catch (e) { onToast(errorText(e), true); }
+    finally { setPinning((current) => new Set([...current].filter((id) => id !== m.id))); }
   };
   const open = async (m: MessageSummary) => {
     setOpenId(m.id); setMessage(null);
@@ -262,10 +301,12 @@ function Mailbox({ reopenId, place, account, folders, composing, decide, onCompo
   }, []);
   useEffect(() => { void chrome.storage.local.set({ view: { accountId, folderId, openId } satisfies View }); }, [accountId, folderId, openId]);
   const take = async (ids: string[], job: () => Promise<unknown>, done: string) => {
-    const at = items.findIndex((m) => m.id === openId);
-    const rest = items.filter((m) => !ids.includes(m.id));
-    setItems(rest); setChecked(new Set());
-    removed.current += ids.length;
+    const at = shown.findIndex((m) => m.id === openId);
+    const rest = shown.filter((m) => !ids.includes(m.id));
+    setItems((current) => current.filter((m) => !ids.includes(m.id)));
+    setPinned((current) => current.filter((m) => !ids.includes(m.id)));
+    setChecked(new Set());
+    removed.current += items.filter((m) => ids.includes(m.id)).length;
     if (openId && ids.includes(openId)) { opening.current = ''; setMessage(null); setOpenId(undefined); const next = rest[Math.min(at, rest.length - 1)]; if (next?.seen && folder?.role !== 'drafts') void open(next); }
     try { await job(); onToast(done); onFolders(); } catch (e) { onToast(errorText(e), true); void load(); }
   };
@@ -284,7 +325,16 @@ function Mailbox({ reopenId, place, account, folders, composing, decide, onCompo
   };
   const compose = (mode: ComposeMode, m: MessageFull, ai?: AiReply) => onCompose({ mode, account, original: m, ai });
 
-  const groups = triage.size ? byPriority(items, triage) : byDate(items);
+  const pinTime = (m: MessageSummary) => recordFor(accountId, m)?.pinnedAt;
+  const listed = new Set(items.map((m) => m.id));
+  const extraPins = search ? [] : pinned.filter((m) => !listed.has(m.id) && (filter === 'all' || (filter === 'unread' ? !m.seen : m.flagged)));
+  const atTop = [...items, ...extraPins].flatMap((m) => {
+    const at = pinTime(m);
+    return at ? [{ m, at }] : [];
+  }).sort((a, b) => b.at.localeCompare(a.at)).map(({ m }) => m);
+  const rest = items.filter((m) => !pinTime(m));
+  const groups = triage.size ? byPriority(rest, triage) : byDate(rest);
+  if (atTop.length) groups.unshift({ title: t('المثبّتة', 'Pinned'), pinned: true, items: atTop });
   const shown = groups.flatMap((g) => g.items);
 
   // ---------- Keyboard ----------
@@ -304,35 +354,40 @@ function Mailbox({ reopenId, place, account, folders, composing, decide, onCompo
   useEffect(() => { const h = (e: KeyboardEvent) => keys.current?.(e); window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }, []);
 
   const sel = [...checked];
+  const allChecked = shown.length > 0 && shown.every((m) => checked.has(m.id));
   const outgoing = folder?.role === 'sent' || folder?.role === 'drafts';
   return <>
     <section className={`list ${openId ? 'has-open' : ''}`}>
       <header>
         <div className="row"><Btn icon={MenuIcon} variant="ghost" className="only-narrow" title={t('المجلدات', 'Folders')} onClick={onNav} /><h2 className="grow ellipsis" dir="auto">{folder && folderName(folder)}</h2>
           {!outgoing && <Btn variant="ai" icon={ArrowUpDown} busy={sorting} disabled={!items.length} title={t('ترتيب الرسائل المعروضة حسب الأهمية', 'Sort the listed messages by importance')} onClick={() => (triage.size ? setTriage(new Map()) : void prioritize())}>{triage.size ? t('إلغاء الترتيب', 'Clear sorting') : t('رتّب بالأهمية', 'Prioritize')}</Btn>}
-          <Btn icon={RefreshCw} variant="ghost" busy={loading} title={t('تحديث', 'Refresh')} onClick={() => { void load(); onFolders(); }} /></div>
+          <Btn icon={RefreshCw} variant="ghost" busy={loading} title={t('تحديث المجلد', 'Refresh folder')} onClick={() => { void load(); onFolders(); }} /></div>
         <label className="search"><Search size={16} /><input type="search" dir="auto" value={query} onChange={(e) => setQuery(e.target.value)} placeholder={t('بحث في هذا المجلد', 'Search this folder')} /></label>
         {checked.size ? <div className="row bulk"><b>{checked.size}</b>
           <Btn icon={MailOpen} variant="ghost" title={t('مقروء', 'Mark read')} onClick={() => { void flag(sel, { seen: true }); setChecked(new Set()); }} />
           <Btn icon={Mail} variant="ghost" title={t('غير مقروء', 'Mark unread')} onClick={() => { void flag(sel, { seen: false }); setChecked(new Set()); }} />
           <Btn icon={Flag} variant="ghost" title={t('تمييز بعلم', 'Flag')} onClick={() => { void flag(sel, { flagged: true }); setChecked(new Set()); }} />
           <Menu icon={FolderInput} title={t('نقل إلى', 'Move to')} items={folders.filter((f) => f.id !== folderId).map((f) => ({ label: folderName(f), depth: f.depth, onPick: () => move(sel, f.id) }))} />
-          <Menu icon={Tags} title={t('الحالة', 'Status')} items={(Object.entries(statusNames()) as [TicketStatus, string][]).map(([status, n]) => ({ label: n, onPick: () => { for (const m of items.filter((x) => checked.has(x.id))) void saveRecord(accountId, m, { status }).catch((e) => onToast(errorText(e), true)); setChecked(new Set()); } }))} />
+          <Menu icon={Tags} title={t('الحالة', 'Status')} items={(Object.entries(statusNames()) as [TicketStatus, string][]).map(([status, n]) => ({ label: n, onPick: () => { for (const m of shown.filter((x) => checked.has(x.id))) void saveRecord(accountId, m, { status }).catch((e) => onToast(errorText(e), true)); setChecked(new Set()); } }))} />
           <Btn icon={Trash2} variant="ghost" title={t('حذف', 'Delete')} onClick={() => remove(sel)} /><span className="grow" />
-          <Btn variant="ghost" onClick={() => setChecked(new Set(checked.size === items.length ? [] : items.map((m) => m.id)))}>{checked.size === items.length ? t('إلغاء', 'None') : t('الكل', 'All')}</Btn>
+          <Btn variant="ghost" onClick={() => setChecked(new Set(allChecked ? [] : shown.map((m) => m.id)))}>{allChecked ? t('إلغاء', 'None') : t('الكل', 'All')}</Btn>
         </div> : <div className="row filters">{([['all', t('الكل', 'All')], ['unread', t('غير مقروء', 'Unread')], ['flagged', t('بعلم', 'Flagged')]] as const).map(([k, n]) => <button key={k} className={filter === k ? 'on' : ''} aria-pressed={filter === k} onClick={() => setFilter(k)}>{n}</button>)}</div>}
       </header>
       <div className="scroll">
         {error && <div className="error pad">{error}</div>}
-        {!loading && !error && !items.length && <Empty icon={Inbox}>{search ? t('لا نتائج لهذا البحث', 'No results') : t('لا توجد رسائل هنا', 'No messages here')}</Empty>}
-        {groups.map((g) => <Fragment key={g.title}><div className={`group ${g.tone ?? ''}`}>{g.tone && <i />}{g.title}{g.tone && <span>({g.items.length})</span>}</div>{g.items.map((m) => <Row key={m.id} m={m} who={outgoing ? m.to[0] ?? m.from : m.from} open={m.id === openId} checked={checked.has(m.id)} triage={triage.get(m.id)} record={recordFor(accountId, m)} onOpen={() => void open(m)}
-          onCheck={() => setChecked((c) => { const n = new Set(c); if (!n.delete(m.id)) n.add(m.id); return n; })} onFlag={() => void flag([m.id], { flagged: !m.flagged })} onSeen={() => void flag([m.id], { seen: !m.seen })} onDelete={() => remove([m.id])} />)}</Fragment>)}
-        {loading && !items.length && <Skeleton />}
+        {!loading && !error && !shown.length && <Empty icon={Inbox}>{search ? t('لا نتائج لهذا البحث', 'No results') : t('لا توجد رسائل هنا', 'No messages here')}</Empty>}
+        {groups.flatMap((g) => [
+          <div key={`group-${g.title}`} className={`group ${g.pinned ? 'pinned' : g.tone ?? ''}`}>{g.pinned ? <Pin size={14} /> : g.tone && <i />}{g.title}{(g.pinned || g.tone) && <span>({g.items.length})</span>}</div>,
+          ...g.items.map((m) => <Row key={`message-${m.id}`} m={m} who={outgoing ? m.to[0] ?? m.from : m.from} open={m.id === openId} checked={checked.has(m.id)} triage={triage.get(m.id)} record={recordFor(accountId, m)} onOpen={() => void open(m)}
+            pinning={pinning.has(m.id)} onPin={() => void togglePin(m)} onCheck={() => setChecked((c) => { const n = new Set(c); if (!n.delete(m.id)) n.add(m.id); return n; })} onFlag={() => void flag([m.id], { flagged: !m.flagged })} onSeen={() => void flag([m.id], { seen: !m.seen })} onDelete={() => remove([m.id])} />),
+        ])}
+        {loading && !shown.length && <Skeleton />}
         {cursor && <div className="center more"><Btn busy={loading} onClick={() => void load(cursor)}>{t('عرض المزيد', 'Load more')}</Btn></div>}
       </div>
     </section>
     <div className={`view ${openId ? 'open' : ''}`}>
       {message ? <Reader key={message.id} decide={decide} me={account.email} accountId={accountId} message={message} folders={folders} onCompose={compose} onMailto={(address) => onCompose({ mode: 'new', account, to: [{ name: '', address }] })} onError={(s) => onToast(s, true)}
+        pinned={!!pinTime(message)} pinning={pinning.has(message.id)} onPin={() => void togglePin(message)}
         onFlag={() => void flag([message.id], { flagged: !message.flagged })} onUnread={() => { void flag([message.id], { seen: false }); setMessage(null); setOpenId(undefined); }}
         onDelete={() => remove([message.id])} onMove={(id) => move([message.id], id)} onClose={() => { setMessage(null); setOpenId(undefined); }} />
         : openId ? <Skeleton rows={5} /> : <Home name={account.name} folders={folders} items={outgoing ? [] : items} triage={triage} sorting={sorting} canSort={folder?.role === 'inbox'} onPrioritize={() => void prioritize()} onOpen={(m) => void open(m)}
@@ -341,7 +396,7 @@ function Mailbox({ reopenId, place, account, folders, composing, decide, onCompo
   </>;
 }
 
-interface Group { title: string; tone?: TriagePriority; items: MessageSummary[] }
+interface Group { title: string; tone?: TriagePriority; pinned?: boolean; items: MessageSummary[] }
 
 function byPriority(items: MessageSummary[], triage: Map<string, TriageResult>): Group[] {
   const names = priorityNames();
@@ -358,8 +413,9 @@ function byDate(items: MessageSummary[]): Group[] {
   return [...out].map(([title, list]) => ({ title, items: list }));
 }
 
-interface RowProps { m: MessageSummary; who: MessageSummary['from']; open: boolean; checked: boolean; triage?: TriageResult; record?: MailRecord; onOpen: () => void; onCheck: () => void; onFlag: () => void; onSeen: () => void; onDelete: () => void }
-function Row({ m, who, open, checked, triage, record, onOpen, onCheck, onFlag, onSeen, onDelete }: RowProps) {
+interface RowProps { m: MessageSummary; who: MessageSummary['from']; open: boolean; checked: boolean; triage?: TriageResult; record?: MailRecord; pinning: boolean; onPin: () => void; onOpen: () => void; onCheck: () => void; onFlag: () => void; onSeen: () => void; onDelete: () => void }
+function Row({ m, who, open, checked, triage, record, pinning, onPin, onOpen, onCheck, onFlag, onSeen, onDelete }: RowProps) {
+  const pinned = !!record?.pinnedAt;
   return (
     <div className={`msg ${open ? 'on' : ''} ${m.seen ? '' : 'unread'} ${checked ? 'checked' : ''}`}>
       <label className="pick"><Avatar a={who} /><input type="checkbox" checked={checked} onChange={onCheck} aria-label={t('تحديد', 'Select')} /></label>
@@ -369,10 +425,11 @@ function Row({ m, who, open, checked, triage, record, onOpen, onCheck, onFlag, o
         {triage ? <span className="ellipsis"><span className={`tag ${triage.priority}`}>{priorityNames()[triage.priority]}</span> <bdi className="muted">{triage.reason}</bdi></span> : <span className="ellipsis preview" dir="auto">{m.preview}</span>}
         {record && <RecordMarks r={record} hidePriority={!!triage} />}
       </button>
+      <Btn icon={pinned ? PinOff : Pin} variant="ghost" className="row-pin" title={pinned ? t('إلغاء تثبيت الرسالة', 'Unpin message') : t('تثبيت أعلى القائمة', 'Pin to top')} aria-pressed={pinned} disabled={pinning} onClick={onPin} />
       <div className="hover">
-        <button aria-pressed={m.flagged} title={t('تمييز بعلم', 'Flag')} aria-label={t('تمييز بعلم', 'Flag')} onClick={onFlag}><Flag size={15} className={m.flagged ? 'flag-on' : ''} /></button>
-        <button title={m.seen ? t('غير مقروء', 'Mark unread') : t('مقروء', 'Mark read')} aria-label={m.seen ? t('غير مقروء', 'Mark unread') : t('مقروء', 'Mark read')} onClick={onSeen}>{m.seen ? <Mail size={15} /> : <MailOpen size={15} />}</button>
-        <button title={t('حذف', 'Delete')} aria-label={t('حذف', 'Delete')} onClick={onDelete}><Trash2 size={15} /></button>
+        <Btn icon={Flag} variant="ghost" aria-pressed={m.flagged} className={m.flagged ? 'flag-on' : ''} title={m.flagged ? t('إزالة العلم', 'Remove flag') : t('تمييز بعلم', 'Flag for follow-up')} onClick={onFlag} />
+        <Btn icon={m.seen ? Mail : MailOpen} variant="ghost" title={m.seen ? t('تعليم كغير مقروء', 'Mark unread') : t('تعليم كمقروء', 'Mark read')} onClick={onSeen} />
+        <Btn icon={Trash2} variant="ghost" title={t('حذف', 'Delete')} onClick={onDelete} />
       </div>
     </div>
   );

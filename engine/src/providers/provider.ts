@@ -1,5 +1,5 @@
 import type {
-  AttachmentData, FlagPatch, Folder, ListQuery, MessageFull, MessagePage, MessageRef, OutgoingMessage,
+  AttachmentData, FlagPatch, Folder, ListQuery, MessageFull, MessagePage, MessageRef, MessageSummary, OutgoingMessage,
 } from '../../../shared/types.ts';
 
 export interface NewMail { folderId: string; count: number; latest?: { from: string; subject: string } }
@@ -9,6 +9,8 @@ export interface MailProvider {
   listFolders(): Promise<Folder[]>;
   /** Newest first. */
   listMessages(q: ListQuery): Promise<MessagePage>;
+  /** List fields for known IDs in this folder, skipping messages no longer present. */
+  getSummaries(folderId: string, ids: string[]): Promise<MessageSummary[]>;
   /** Where this folder holds the message with that Message-ID, if it does */
   findByMessageId(folderId: string, messageId: string): Promise<string | undefined>;
   /** Messages of this folder that answer the one with that Message-ID */

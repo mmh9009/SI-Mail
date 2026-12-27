@@ -9,7 +9,7 @@ const KEEP_SEEN = 5000;
 
 interface Data { auto: boolean; autoSince?: string; items: Record<string, MailRecord> }
 
-export const organised = (r: MailRecord): boolean => !!(r.decision || r.status || r.priority || r.tags.length || r.who || r.note);
+export const organised = (r: MailRecord): boolean => !!(r.decision || r.status || r.priority || r.tags.length || r.who || r.note || r.pinnedAt);
 
 const fresh = (accountId: string, m: MessageSummary): MailRecord => ({
   key: recordKey(accountId, m), accountId, folderId: m.folderId, id: m.id, ...(m.messageId ? { messageId: m.messageId } : {}),
@@ -31,12 +31,14 @@ export class Records {
   }
 
   /** `fn` returns false when nothing changed, so reading mail does not rewrite the file. */
-  private change(fn: (d: Data) => boolean | void): Promise<Data> {
+  private change(fn: (d: Data) => boolean | void, keepKey?: string): Promise<Data> {
     const next = this.queue.then(async () => {
       const data = await this.read();
       if (fn(data) === false) return data;
       const seen = Object.values(data.items).filter((r) => !organised(r));
-      if (seen.length > KEEP_SEEN) for (const r of seen.sort((a, b) => a.date.localeCompare(b.date)).slice(0, seen.length - KEEP_SEEN)) delete data.items[r.key];
+      if (seen.length > KEEP_SEEN) {
+        for (const r of seen.filter((r) => r.key !== keepKey).sort((a, b) => a.date.localeCompare(b.date)).slice(0, seen.length - KEEP_SEEN)) delete data.items[r.key];
+      }
       await mkdir(this.dir, { recursive: true, mode: 0o700 });
       const file = join(this.dir, 'records.json'), tmp = `${file}.${process.pid}.tmp`;
       await writeFile(tmp, JSON.stringify(data), { mode: 0o600 });
@@ -78,7 +80,7 @@ export class Records {
         else Object.assign(r, { [k]: v });
       }
       d.items[key] = r;
-    });
+    }, key);
     return data.items[key]!;
   }
 

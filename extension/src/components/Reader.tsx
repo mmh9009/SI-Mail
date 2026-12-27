@@ -1,5 +1,5 @@
 import {
-  Archive, Flag, FolderInput, Forward, ListChecks, Languages, MailOpen, MessageCircleQuestion, Printer,
+  Archive, Flag, FolderInput, Forward, ListChecks, Languages, MailOpen, MessageCircleQuestion, Pin, PinOff, Printer,
   Reply, ReplyAll, ShieldAlert, PenLine, Square, TextQuote, Trash2, X,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
@@ -23,6 +23,7 @@ interface Props {
   onCompose: (mode: ComposeMode, m: MessageFull, ai?: AiReply) => void;
   onMailto: (address: string) => void;
   onFlag: () => void; onUnread: () => void; onDelete: () => void; onMove: (targetId: string) => void; onClose: () => void;
+  pinned: boolean; pinning: boolean; onPin: () => void;
   onError: (s: string) => void;
   decide: DecideView | null;
 }
@@ -43,18 +44,19 @@ export function Reader(p: Props) {
   const files = m.attachments.filter((a) => !(a.inline && a.contentId && hasCid(m.html ?? '', a.contentId)));
   return (
     <article className="reader">
-      <header className="toolbar">
-        <Btn icon={X} variant="ghost" className="only-narrow" title={t('رجوع', 'Back')} onClick={p.onClose} />
+      <header className="toolbar" aria-label={t('إجراءات الرسالة', 'Message actions')}>
+        <Btn icon={X} variant="ghost" title={t('إغلاق الرسالة', 'Close message')} onClick={p.onClose} />
         <Btn icon={Reply} onClick={() => p.onCompose('reply', m)}>{t('رد', 'Reply')}</Btn>
         <Btn icon={ReplyAll} onClick={() => p.onCompose('replyAll', m)}>{t('رد على الكل', 'Reply all')}</Btn>
         <Btn icon={Forward} onClick={() => p.onCompose('forward', m)}>{t('إعادة توجيه', 'Forward')}</Btn>
-        <span className="grow" />
-        <Btn icon={Flag} variant="ghost" className={m.flagged ? 'flag-on' : ''} title={t('تمييز بعلم', 'Flag')} aria-pressed={m.flagged} onClick={p.onFlag} />
+        <span className="toolbar-divider" aria-hidden />
+        <Btn icon={p.pinned ? PinOff : Pin} className="reader-pin" aria-pressed={p.pinned} disabled={p.pinning} onClick={p.onPin}>{p.pinned ? t('إلغاء التثبيت', 'Unpin') : t('تثبيت', 'Pin')}</Btn>
+        {archive && <Btn icon={Archive} variant="ghost" onClick={() => p.onMove(archive.id)}>{t('أرشفة', 'Archive')}</Btn>}
+        <Menu icon={FolderInput} title={t('نقل إلى', 'Move to')} labeled items={folders.filter((f) => f.id !== m.folderId).map((f) => ({ label: folderName(f), depth: f.depth, onPick: () => p.onMove(f.id) }))} />
+        <Btn icon={Flag} variant="ghost" className={m.flagged ? 'flag-on' : ''} title={m.flagged ? t('إزالة العلم', 'Remove flag') : t('تمييز للمتابعة', 'Flag for follow-up')} aria-pressed={m.flagged} onClick={p.onFlag} />
         <Btn icon={MailOpen} variant="ghost" title={t('تعليم كغير مقروء', 'Mark unread')} onClick={p.onUnread} />
-        {archive && <Btn icon={Archive} variant="ghost" title={t('أرشفة', 'Archive')} onClick={() => p.onMove(archive.id)} />}
         {role === 'junk' && inbox ? <Btn icon={ShieldAlert} variant="ghost" title={t('ليست مزعجة', 'Not junk')} onClick={() => p.onMove(inbox.id)} />
           : junk && <Btn icon={ShieldAlert} variant="ghost" title={t('بريد مزعج', 'Junk')} onClick={() => p.onMove(junk.id)} />}
-        <Menu icon={FolderInput} title={t('نقل إلى', 'Move to')} items={folders.filter((f) => f.id !== m.folderId).map((f) => ({ label: folderName(f), depth: f.depth, onPick: () => p.onMove(f.id) }))} />
         <Btn icon={Printer} variant="ghost" title={t('طباعة', 'Print')} onClick={() => frame.current?.contentWindow?.print()} />
         <Btn icon={Trash2} variant="ghost" title={t('حذف', 'Delete')} onClick={p.onDelete} />
       </header>

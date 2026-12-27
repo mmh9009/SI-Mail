@@ -45,6 +45,21 @@ test('accounts: test, save, use; password never reaches the config file', async 
   const page = await engine.handle('mail.list', { accountId: saved.id, query: { folderId: 'INBOX', limit: 10 } });
   assert.equal(page.items.length, 2);
 
+  const older = page.items[1]!;
+  const pinnedAt = new Date().toISOString();
+  const listPinned = (extra: { unreadOnly?: boolean; flaggedOnly?: boolean; cursor?: string } = {}) =>
+    engine.handle('mail.list', { accountId: saved.id, query: { folderId: 'INBOX', limit: 1, includePinned: true, ...extra } });
+  await engine.handle('records.update', { accountId: saved.id, message: older, patch: { pinnedAt } });
+  const withPin = await listPinned();
+  assert.deepEqual(withPin.items.map((m) => m.id), [page.items[0]!.id]);
+  assert.deepEqual(withPin.pinned?.map((m) => m.id), [older.id]);
+  assert.equal(withPin.records?.[older.id]?.pinnedAt, pinnedAt);
+  assert.deepEqual((await listPinned({ unreadOnly: true })).items.map((m) => m.id), [older.id]);
+  assert.deepEqual((await listPinned({ flaggedOnly: true })).pinned, []);
+  assert.equal((await listPinned({ cursor: withPin.nextCursor })).pinned, undefined);
+  await engine.handle('records.update', { accountId: saved.id, message: older, patch: { pinnedAt: null } });
+  assert.deepEqual((await listPinned()).pinned, []);
+
   // Editing the display name keeps the password; pointing the account elsewhere must not send it there.
   await engine.handle('accounts.save', { account: { ...saved, name: 'New' } });
   await assert.rejects(engine.handle('accounts.test', { account: { ...saved, imap: { host: 'evil.test', port: 993, security: 'tls' } } }), { code: 'invalid' });

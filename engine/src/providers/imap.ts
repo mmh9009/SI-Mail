@@ -131,13 +131,19 @@ export class ImapProvider implements MailProvider {
       const uids = found.filter((u) => u < before).sort((a, b) => b - a);
       const page = uids.slice(0, q.limit);
       if (!page.length) return { items: [] };
-      const msgs = await c.fetchAll(page.join(','), {
-        uid: true, envelope: true, flags: true, bodyStructure: true, internalDate: true,
-      }, { uid: true });
-      const previews = await this.previews(c, msgs);
-      const items = msgs.map((m) => toSummary(m, q.folderId, previews.get(m.uid) ?? '')).sort((a, b) => Number(b.id) - Number(a.id));
+      const items = await this.summaries(c, q.folderId, page.join(','));
       return { items, nextCursor: uids.length > page.length ? String(page.at(-1)) : undefined };
     });
+  }
+
+  async getSummaries(folderId: string, ids: string[]): Promise<MessageSummary[]> {
+    return ids.length ? this.inFolder(folderId, (c) => this.summaries(c, folderId, ids.join(','))) : [];
+  }
+
+  private async summaries(c: ImapFlow, folderId: string, range: string): Promise<MessageSummary[]> {
+    const msgs = await c.fetchAll(range, { uid: true, envelope: true, flags: true, bodyStructure: true, internalDate: true }, { uid: true });
+    const previews = await this.previews(c, msgs);
+    return msgs.map((m) => toSummary(m, folderId, previews.get(m.uid) ?? '')).sort((a, b) => Number(b.id) - Number(a.id));
   }
 
   /** Fetches only the first bytes of each text part. Messages sharing a part number go in one round trip. */

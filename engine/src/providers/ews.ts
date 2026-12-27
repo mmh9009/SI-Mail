@@ -573,6 +573,25 @@ export class EwsProvider implements MailProvider {
     return { items: summaries, ...(next !== undefined ? { nextCursor: String(next) } : {}) };
   }
 
+  async getSummaries(folderId: string, ids: string[]): Promise<MessageSummary[]> {
+    const props = LIST_PROPS + field('item:ParentFolderId') + field('message:InternetMessageId') + field('message:ToRecipients');
+    const summaries: MessageSummary[] = [];
+    for (let i = 0; i < ids.length; i += MAX_PAGE) {
+      const responses = await this.getItems(ids.slice(i, i + MAX_PAGE), props);
+      for (const response of responses) {
+        if (failed(response) && responseError(response).code === 'not_found') continue;
+        const item = ok(response).at('Items')?.children[0];
+        const parent = item?.at('ParentFolderId')?.attrs.Id;
+        if (!item || (parent && parent !== folderId)) continue;
+        const summary = this.summary(item, folderId);
+        const to = addresses(item, 'ToRecipients');
+        const messageId = item.value('InternetMessageId').trim();
+        summaries.push({ ...summary, to: to.length ? to : summary.to, ...(messageId ? { messageId } : {}) });
+      }
+    }
+    return summaries;
+  }
+
   /** FindItem cannot return recipients and gives only the sender's name; without this step the list still works. */
   private async addRecipients(list: MessageSummary[]): Promise<void> {
     if (!list.length) return;

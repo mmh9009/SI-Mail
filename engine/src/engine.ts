@@ -346,7 +346,11 @@ export class Engine {
       if (auto) void this.autoClassify(accountId);
       return { auto, records: Object.values(items).filter((r) => r.accountId === accountId) };
     },
-    'records.update': ({ accountId, message, patch }) => this.records.update(accountId, message, patch),
+    'records.update': async ({ accountId, message, patch }) => {
+      const record = await this.records.update(accountId, message, patch);
+      if (patch.pinnedAt !== undefined) this.emit('records.changed', { accountId });
+      return record;
+    },
     'records.auto': async ({ on }) => {
       await this.records.setAuto(on);
       return null;
@@ -382,10 +386,21 @@ export class Engine {
 
     'mail.folders': ({ accountId }) => this.listFolders(accountId),
     'mail.list': async ({ accountId, query }) => {
-      const page = await (await this.provider(accountId)).listMessages({ ...query, limit: Math.min(Math.max(query.limit, 1), 100) });
+      const p = await this.provider(accountId);
+      const page = await p.listMessages({ ...query, limit: Math.min(Math.max(query.limit, 1), 100) });
       // The index is an extra: it must never keep mail from showing.
       const records = await this.remember(accountId, page.items, query.folderId).catch(() => undefined);
-      return { ...page, records };
+      if (!query.includePinned || query.cursor || query.search) return { ...page, records };
+      try {
+        const { items } = await this.records.read();
+        const listed = new Set(page.items.map((m) => m.id));
+        const wanted = new Map(Object.values(items).filter((r) => r.pinnedAt && r.accountId === accountId && r.folderId === query.folderId && !listed.has(r.id)).map((r) => [r.id, r]));
+        const pinned = wanted.size ? (await p.getSummaries(query.folderId, [...wanted.keys()])).filter((m) =>
+          wanted.get(m.id)?.key === recordKey(accountId, m) && (!query.unreadOnly || !m.seen) && (!query.flaggedOnly || m.flagged)) : [];
+        return { ...page, pinned, records: { ...records, ...Object.fromEntries(pinned.map((m) => [m.id, wanted.get(m.id)!])) } };
+      } catch {
+        return { ...page, records };
+      }
     },
     'mail.thread': async ({ accountId, folderId, id }) => {
       const p = await this.provider(accountId);

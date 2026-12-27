@@ -1,5 +1,5 @@
-export interface Prefs { lang: 'ar' | 'en'; theme: 'auto' | 'light' | 'dark'; remoteImages: boolean; notifications: boolean; sound: boolean; /** Typeface of outgoing mail */ mailFont: 'thmanyah' | 'plex' | 'classic'; rail: boolean; autoUpdate: boolean; /** Id of the account last opened */ account: string }
-export const prefs: Prefs = { lang: 'ar', theme: 'auto', remoteImages: false, notifications: true, sound: true, mailFont: 'thmanyah', rail: false, autoUpdate: true, account: '' };
+export interface Prefs { lang: 'ar' | 'en'; theme: 'auto' | 'light' | 'dark'; remoteImages: boolean; notifications: boolean; sound: boolean; /** Typeface of outgoing mail */ mailFont: 'thmanyah' | 'plex' | 'classic'; rail: boolean; autoUpdate: boolean; /** Id of the account last opened */ account: string; favoriteFolders: Record<string, string[]> }
+export const prefs: Prefs = { lang: 'ar', theme: 'auto', remoteImages: false, notifications: true, sound: true, mailFont: 'thmanyah', rail: false, autoUpdate: true, account: '', favoriteFolders: {} };
 
 export async function loadPrefs(): Promise<void> {
   const { prefs: saved } = await chrome.storage.local.get<{ prefs?: Partial<Prefs> }>('prefs');
