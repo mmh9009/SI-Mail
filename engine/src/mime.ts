@@ -14,6 +14,7 @@ export function mailOptions(account: AccountConfig, m: OutgoingMessage) {
       filename: a.filename, contentType: a.mime, content: Buffer.from(a.base64, 'base64'),
       ...(a.contentId ? { cid: a.contentId, contentDisposition: 'inline' as const } : {}),
     })),
+    ...(m.auto ? { headers: { 'Auto-Submitted': m.auto === 'reply' ? 'auto-replied' : 'auto-generated', 'X-Auto-Response-Suppress': 'All', 'X-SI-Mail-Auto': m.auto } } : {}),
     // Never let message content make the engine read local files or fetch URLs.
     disableFileAccess: true, disableUrlAccess: true,
   };

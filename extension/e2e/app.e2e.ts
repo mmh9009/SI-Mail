@@ -49,7 +49,7 @@ before(async () => {
   execFileSync(process.execPath, ['scripts/install-host.mjs'], { env: { ...process.env, SI_MAIL_INSTALL_DIR: join(dir, 'app'), SI_MAIL_MANIFEST_DIR: join(profile, 'NativeMessagingHosts') } });
   const ext = join(dir, 'app/extension');
   ctx = await chromium.launchPersistentContext(profile, {
-    channel: 'chromium', headless: true, reducedMotion: 'reduce', viewport: { width: 1360, height: 860 },
+    ...(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : { channel: 'chromium' }), headless: true, reducedMotion: 'reduce', viewport: { width: 1360, height: 860 },
     args: [`--disable-extensions-except=${ext}`, `--load-extension=${ext}`],
     env: { ...process.env, SI_MAIL_DATA_DIR: join(dir, 'data'), SI_MAIL_TEST_VAULT: 'memory', SI_MAIL_TEST_CONFIG: join(dir, 'config.json') } as Record<string, string>,
   });
@@ -305,9 +305,9 @@ test('decision model: classifies on open, suggests a step, labels the list', asy
   await button('التصنيف الفوري').click();
   await page.getByRole('radio', { name: 'Jev (TypeSafe)' }).click();
   await page.getByLabel(/^مفتاح Jev/).fill('good-key');
-  await button('إضافة علامة').click();
-  await page.getByLabel('اسم العلامة').fill('مطالبات بوبا');
-  await page.getByLabel('متى تنطبق').fill('رسائل المطالبات المرفوضة');
+  await button('إضافة تصنيف').click();
+  await page.getByLabel('اسم التصنيف').fill('مطالبات بوبا');
+  await page.getByLabel('متى ينطبق').fill('رسائل المطالبات المرفوضة');
   await button('حفظ واختبار').click();
   await page.getByText('الموديل يعمل').waitFor();
   await shot('10-decide-settings');

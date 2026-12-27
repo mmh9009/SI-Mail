@@ -23,6 +23,8 @@ export interface AccountConfig {
   /** Accept self-signed certificates (common on internal Exchange servers). Off by default. */
   allowInvalidCert?: boolean;
   signature?: string;
+  /** Other addresses that deliver to this mailbox */
+  aliases?: string[];
 }
 
 // ---------- Mail ----------
@@ -45,6 +47,7 @@ export interface MessageSummary {
   subject: string;
   from: Address;
   to: Address[];
+  cc?: Address[];
   /** ISO 8601 */
   date: string;
   preview: string;
@@ -72,6 +75,8 @@ export interface MessageFull extends MessageSummary {
   /** RFC Message-ID including angle brackets */
   messageId?: string;
   references: string[];
+  /** Written by a program: SI-Mail itself, or a mailing list, notifier or auto-responder */
+  automatic?: 'si-mail' | 'other';
 }
 export interface AttachmentData { filename: string; mime: string; base64: string }
 
@@ -110,6 +115,8 @@ export interface OutgoingMessage {
   references?: string[];
   /** Set by the engine so the sent message and its Sent copy share one Message-ID */
   messageId?: string;
+  /** Set by the engine on mail nobody pressed Send for, so other programs do not answer it */
+  auto?: 'reply' | 'forward';
 }
 /** The message being answered/forwarded, so the engine can mark it as answered. */
 export interface MessageRef { folderId: string; id: string }
@@ -146,15 +153,38 @@ export type DecideProviderId = 'jev' | 'openai';
 export type Topic = 'finance' | 'claims' | 'patients' | 'meeting' | 'hr' | 'it' | 'legal' | 'sales' | 'marketing' | 'notice' | 'other';
 export type NextStep = 'reply' | 'approve' | 'task' | 'schedule' | 'read' | 'archive' | 'junk';
 /** A label the user defined; the model decides which messages it fits. */
-export interface MailLabel { name: string; when: string }
+export interface MailLabel { name: string; when: string; /** #rrggbb */ color?: string }
+/** One "if this arrives, answer that" of the owner. */
+export interface ReplyRule {
+  id: string;
+  on: boolean;
+  /** The situation, in the owner's words */
+  when: string;
+  /** What to answer: notes for the writing model, or the exact text */
+  reply: string;
+  /** The writing model words the answer; otherwise it goes out as written */
+  rewrite: boolean;
+  /** Send at once; otherwise keep it in Drafts */
+  send: boolean;
+}
+export interface Automation {
+  /** Set by the engine whenever the automation changes: older mail is left alone */
+  since?: string;
+  forwardSpam: boolean;
+  forwardTo: string;
+  reply: boolean;
+  rules: ReplyRule[];
+}
 export interface DecideSettings {
   active: DecideProviderId | 'off';
   /** Classify a message as soon as it is opened */
   auto: boolean;
   models: Record<DecideProviderId, string>;
   labels: MailLabel[];
+  automation: Automation;
 }
 export type DecideView = DecideSettings & { hasKey: Record<DecideProviderId, boolean> };
+export type SpamSign = 'credentials' | 'payment' | 'impersonation' | 'prize' | 'link' | 'advertising' | 'personal' | 'service';
 export interface Decision {
   /** Undefined when the model was not sure enough */
   priority?: TriagePriority;
@@ -164,7 +194,26 @@ export interface Decision {
   deadline: boolean;
   phishing: boolean;
   sensitive: boolean;
+  /** Undefined on verdicts from before this was asked */
+  spam?: boolean;
+  why?: SpamSign;
   labels: string[];
+  /** Labels the owner had when this was judged; a newer one is worth asking about */
+  asked?: string[];
+  /** Id of the reply rule the message clearly fits */
+  rule?: string;
+}
+/** What the automation did with a message. Its presence means the message is dealt with. */
+export interface AutoAction {
+  at: string;
+  did: 'replied' | 'drafted' | 'forwarded' | 'skipped' | 'failed';
+  to?: string;
+  rule?: string;
+  /** The rule's situation as it was then */
+  when?: string;
+  /** Why it was skipped */
+  why?: 'automatic' | 'own' | 'notTo' | 'answered' | 'recent';
+  error?: string;
 }
 
 // ---------- Organiser ----------
@@ -185,6 +234,7 @@ export interface MailRecord {
   pinnedAt?: string;
   /** The model's verdict, kept so it is paid for once */
   decision?: Decision;
+  auto?: AutoAction;
   status?: TicketStatus;
   /** Set by the owner; wins over the model's */
   priority?: TriagePriority;
@@ -194,7 +244,7 @@ export interface MailRecord {
   note: string;
 }
 /** Omitted = unchanged, null or '' = cleared */
-export type RecordPatch = { [K in 'decision' | 'status' | 'priority' | 'tags' | 'who' | 'note' | 'pinnedAt']?: MailRecord[K] | null };
+export type RecordPatch = { [K in 'decision' | 'auto' | 'status' | 'priority' | 'tags' | 'who' | 'note' | 'pinnedAt']?: MailRecord[K] | null };
 export interface SmartQuery {
   /** Every group must match; any word inside a group will do */
   groups: string[][];
@@ -206,6 +256,18 @@ export interface SmartQuery {
   /** YYYY-MM-DD */
   after?: string;
   before?: string;
+}
+
+// ---------- List colours ----------
+export type ColorKind = 'fraud' | 'only' | 'to' | 'cc' | 'none' | 'urgent' | 'late' | 'deadline' | 'external' | 'files' | 'auto' | 'from' | 'subject' | 'label';
+export interface ColorRule {
+  id: string;
+  kind: ColorKind;
+  /** #rrggbb */
+  color: string;
+  on: boolean;
+  /** For 'from' and 'subject': words, separated by commas; for 'label': its name */
+  value?: string;
 }
 
 // ---------- Updates ----------
@@ -244,7 +306,7 @@ export interface Rpc {
   'records.update': [{ accountId: string; message: MessageSummary; patch: RecordPatch }, MailRecord];
   /** Classify new mail as it arrives */
   'records.auto': [{ on: boolean }, null];
-  /** Classifies the not yet classified messages of one page; call again with the cursor for older ones */
+  /** Classifies the messages of one page that were never classified, or not since a label was added; call again with the cursor for older ones */
   'records.classify': [{ accountId: string; folderId: string; cursor?: string }, { classified: number; checked: number; cursor?: string }];
   /** Finds where a remembered message is now */
   'records.locate': [{ accountId: string; key: string }, { folderId: string; id: string }];

@@ -8,6 +8,7 @@ import type {
   AccountConfig, Address, AttachmentData, AttachmentInfo, ErrorCode, FlagPatch, Folder, FolderRole, ListQuery,
   MessageFull, MessagePage, MessageRef, MessageSummary, OutgoingMessage,
 } from '../../../shared/types.ts';
+import { automaticKind } from '../auto.ts';
 import { MailError, toMailError } from '../errors.ts';
 import { buildMime } from '../mime.ts';
 import { channelBindingHash, parseLogin, parseType2, type1Message, type3Message } from './ntlm.ts';
@@ -360,7 +361,7 @@ const ITEM_PROPS = ['item:Subject', 'item:DateTimeReceived', 'item:DateTimeSent'
   'item:DisplayTo', 'item:Flag', 'item:Body', 'item:TextBody', 'item:Attachments'].map(field).join('')
   + extended(PR_LAST_VERB, 'Integer') + extended(PR_FROM_SMTP, 'String');
 const MESSAGE_PROPS = ['message:From', 'message:Sender', 'message:ToRecipients', 'message:CcRecipients', 'message:BccRecipients', 'message:ReplyTo',
-  'message:InternetMessageId', 'message:References', 'message:IsRead'].map(field).join('');
+  'message:InternetMessageId', 'message:References', 'message:IsRead', 'item:InternetMessageHeaders'].map(field).join('');
 
 /** AQS terms for free text. Words are quoted when they contain anything the query language would interpret. */
 export function aqs(q: Pick<ListQuery, 'search' | 'unreadOnly' | 'flaggedOnly'>): string {
@@ -574,7 +575,7 @@ export class EwsProvider implements MailProvider {
   }
 
   async getSummaries(folderId: string, ids: string[]): Promise<MessageSummary[]> {
-    const props = LIST_PROPS + field('item:ParentFolderId') + field('message:InternetMessageId') + field('message:ToRecipients');
+    const props = LIST_PROPS + field('item:ParentFolderId') + field('message:InternetMessageId') + field('message:ToRecipients') + field('message:CcRecipients');
     const summaries: MessageSummary[] = [];
     for (let i = 0; i < ids.length; i += MAX_PAGE) {
       const responses = await this.getItems(ids.slice(i, i + MAX_PAGE), props);
@@ -586,7 +587,8 @@ export class EwsProvider implements MailProvider {
         const summary = this.summary(item, folderId);
         const to = addresses(item, 'ToRecipients');
         const messageId = item.value('InternetMessageId').trim();
-        summaries.push({ ...summary, to: to.length ? to : summary.to, ...(messageId ? { messageId } : {}) });
+        const cc = addresses(item, 'CcRecipients');
+        summaries.push({ ...summary, to: to.length ? to : summary.to, ...(cc.length ? { cc } : {}), ...(messageId ? { messageId } : {}) });
       }
     }
     return summaries;
@@ -597,7 +599,7 @@ export class EwsProvider implements MailProvider {
     if (!list.length) return;
     let responses: XmlNode[];
     try {
-      responses = await this.getItems(list.map((m) => m.id), field('message:From') + field('message:ToRecipients') + field('message:InternetMessageId') + extended(PR_FROM_SMTP, 'String'));
+      responses = await this.getItems(list.map((m) => m.id), field('message:From') + field('message:ToRecipients') + field('message:CcRecipients') + field('message:InternetMessageId') + extended(PR_FROM_SMTP, 'String'));
     } catch { return; }
     // Responses come back in request order.
     list.forEach((target, i) => {
@@ -607,6 +609,8 @@ export class EwsProvider implements MailProvider {
       if (item.at('From')) target.from = this.sender(item);
       const to = addresses(item, 'ToRecipients');
       if (to.length) target.to = to;
+      const cc = addresses(item, 'CcRecipients');
+      if (cc.length) target.cc = cc;
       const messageId = item.value('InternetMessageId').trim();
       if (messageId) target.messageId = messageId;
     });
@@ -652,6 +656,7 @@ export class EwsProvider implements MailProvider {
     const summary = this.summary(item, folderId);
     const to = addresses(item, 'ToRecipients');
     const messageId = item.value('InternetMessageId').trim();
+    const automatic = automaticKind((item.at('InternetMessageHeaders')?.children ?? []).map((h) => [h.attrs.HeaderName ?? '', h.text]));
     return {
       ...summary, id,
       to: to.length ? to : summary.to,
@@ -661,6 +666,7 @@ export class EwsProvider implements MailProvider {
       attachments,
       ...(messageId ? { messageId } : {}),
       references: item.value('References').match(/<[^<>\s]+>/g) ?? [],
+      ...(automatic ? { automatic } : {}),
     };
   }
 

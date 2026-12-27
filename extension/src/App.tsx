@@ -3,7 +3,8 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { HOST_NAME, type AccountConfig, type DecideView, type FlagPatch, type Folder, type FolderRole, type MailRecord, type MessageFull, type MessageSummary, type TriagePriority, type TicketStatus, type TriageResult } from '../../shared/types.ts';
+import { colorsOf, labelRules, myAddresses } from '../../shared/colors.ts';
+import { HOST_NAME, type AccountConfig, type ColorRule, type DecideView, type FlagPatch, type Folder, type FolderRole, type MailRecord, type MessageFull, type MessageSummary, type TriagePriority, type TicketStatus, type TriageResult } from '../../shared/types.ts';
 import { SentFlight } from './components/Art.tsx';
 import { Composer, type ComposeStart } from './components/Composer.tsx';
 import { Home } from './components/Home.tsx';
@@ -14,7 +15,7 @@ import { Settings, type SettingsTab } from './components/Settings.tsx';
 import { UpdateBanner, UpdateGate, UpdateNews, useIdleReport, useUpdate } from './components/Update.tsx';
 import { Avatar, Btn, Empty, Menu, Skeleton, Spinner } from './components/ui.tsx';
 import { remember } from './contacts.ts';
-import { priorityNames } from './decisions.ts';
+import { colorNames, priorityNames, setLabelTints } from './decisions.ts';
 import { isDark, prefs, savePrefs, shortDate, t } from './i18n.ts';
 import { label, type ComposeMode } from './mail.ts';
 import { loadRecords, recordFor, saveRecord, statusNames, takeRecords, useRecords } from './records.ts';
@@ -48,6 +49,7 @@ export function App({ onPrefs, resume }: { onPrefs: () => void; resume?: View })
   const [organizing, setOrganizing] = useState(false);
   const [palette, setPalette] = useState(false);
   const [decide, setDecide] = useState<DecideView | null>(null);
+  const takeDecide = useCallback((v: DecideView) => { setLabelTints(v.labels); setDecide(v); }, []);
   const update = useUpdate();
   useIdleReport(!!compose || !!settings);
   useEffect(() => {
@@ -71,7 +73,7 @@ export function App({ onPrefs, resume }: { onPrefs: () => void; resume?: View })
     try {
       const list = await rpc('accounts.list');
       setAccounts(list); setDown('');
-      rpc('decide.settings').then(setDecide, () => {});
+      rpc('decide.settings').then(takeDecide, () => {});
       if (!list.length) setSettings('accounts');
       for (const a of list) void loadFolders(a.id);
     } catch (e) { setDown((e as RpcError).message || 'error'); }
@@ -127,7 +129,7 @@ export function App({ onPrefs, resume }: { onPrefs: () => void; resume?: View })
     <div className="app">
       {update.status && <UpdateBanner s={update.status} composing={!!compose} />}
       {!compose && !update.status?.available && <UpdateNews />}
-      {settings ? <Settings key={settings} tab={settings} accounts={accounts} onAccounts={loadAccounts} onClose={() => setSettings(null)} onPrefs={onPrefs} onToast={say} onDecide={setDecide} onUpdateCheck={update.check} composing={!!compose} /> : <>
+      {settings ? <Settings key={settings} tab={settings} accounts={accounts} onAccounts={loadAccounts} onClose={() => setSettings(null)} onPrefs={onPrefs} onToast={say} onDecide={takeDecide} onUpdateCheck={update.check} composing={!!compose} /> : <>
         <aside className={`sidebar ${nav ? 'open' : ''} ${prefs.rail && !nav ? 'rail' : ''}`}>
           <div className="brand"><img src="/logo.svg" width={34} height={34} alt="" /><b className="grow">SI-Mail</b>
             <Btn icon={PanelRightClose} variant="ghost" className="fold" title={prefs.rail ? t('توسيع القائمة', 'Expand sidebar') : t('طي القائمة', 'Collapse sidebar')} aria-expanded={!prefs.rail} onClick={() => setPref({ rail: !prefs.rail })} /></div>
@@ -230,6 +232,8 @@ function Mailbox({ reopenId, place, account, folders, composing, decide, onCompo
   const [message, setMessage] = useState<MessageFull | null>(null);
   const [triage, setTriage] = useState(new Map<string, TriageResult>());
   const [sorting, setSorting] = useState(false);
+  /** Colour rule the list is narrowed to */
+  const [hue, setHue] = useState<string>();
   useRecords();
   const request = useRef(0);
   const removed = useRef(0);
@@ -325,14 +329,20 @@ function Mailbox({ reopenId, place, account, folders, composing, decide, onCompo
   };
   const compose = (mode: ComposeMode, m: MessageFull, ai?: AiReply) => onCompose({ mode, account, original: m, ai });
 
+  const outgoing = folder?.role === 'sent' || folder?.role === 'drafts';
+  const mine = myAddresses(account);
+  const rules = [...prefs.colors, ...labelRules(decide?.labels ?? [])];
+  const hues = new Map<string, ColorRule[]>(outgoing ? [] : [...items, ...pinned].map((m) => [m.id, colorsOf(rules, m, mine, recordFor(accountId, m))]));
+  const used = rules.filter((c) => c.id === hue || [...hues.values()].some((l) => l.includes(c)));
+  const inHue = (m: MessageSummary) => !hue || !!hues.get(m.id)?.some((c) => c.id === hue);
   const pinTime = (m: MessageSummary) => recordFor(accountId, m)?.pinnedAt;
   const listed = new Set(items.map((m) => m.id));
   const extraPins = search ? [] : pinned.filter((m) => !listed.has(m.id) && (filter === 'all' || (filter === 'unread' ? !m.seen : m.flagged)));
-  const atTop = [...items, ...extraPins].flatMap((m) => {
+  const atTop = [...items, ...extraPins].filter(inHue).flatMap((m) => {
     const at = pinTime(m);
     return at ? [{ m, at }] : [];
   }).sort((a, b) => b.at.localeCompare(a.at)).map(({ m }) => m);
-  const rest = items.filter((m) => !pinTime(m));
+  const rest = items.filter((m) => !pinTime(m) && inHue(m));
   const groups = triage.size ? byPriority(rest, triage) : byDate(rest);
   if (atTop.length) groups.unshift({ title: t('المثبّتة', 'Pinned'), pinned: true, items: atTop });
   const shown = groups.flatMap((g) => g.items);
@@ -355,7 +365,6 @@ function Mailbox({ reopenId, place, account, folders, composing, decide, onCompo
 
   const sel = [...checked];
   const allChecked = shown.length > 0 && shown.every((m) => checked.has(m.id));
-  const outgoing = folder?.role === 'sent' || folder?.role === 'drafts';
   return <>
     <section className={`list ${openId ? 'has-open' : ''}`}>
       <header>
@@ -372,13 +381,14 @@ function Mailbox({ reopenId, place, account, folders, composing, decide, onCompo
           <Btn icon={Trash2} variant="ghost" title={t('حذف', 'Delete')} onClick={() => remove(sel)} /><span className="grow" />
           <Btn variant="ghost" onClick={() => setChecked(new Set(allChecked ? [] : shown.map((m) => m.id)))}>{allChecked ? t('إلغاء', 'None') : t('الكل', 'All')}</Btn>
         </div> : <div className="row filters">{([['all', t('الكل', 'All')], ['unread', t('غير مقروء', 'Unread')], ['flagged', t('بعلم', 'Flagged')]] as const).map(([k, n]) => <button key={k} className={filter === k ? 'on' : ''} aria-pressed={filter === k} onClick={() => setFilter(k)}>{n}</button>)}</div>}
+        {!checked.size && !!used.length && <div className="hue-bar" role="group" aria-label={t('تصفية الرسائل المعروضة حسب اللون', 'Filter the listed messages by colour')}>{used.map((c) => <button key={c.id} className={hue === c.id ? 'on' : ''} aria-pressed={hue === c.id} title={colorNames()[c.kind][1]} onClick={() => setHue(hue === c.id ? undefined : c.id)}><i className="hue" style={{ background: c.color }} /><bdi className="ellipsis">{c.value || colorNames()[c.kind][0]}</bdi></button>)}</div>}
       </header>
       <div className="scroll">
         {error && <div className="error pad">{error}</div>}
         {!loading && !error && !shown.length && <Empty icon={Inbox}>{search ? t('لا نتائج لهذا البحث', 'No results') : t('لا توجد رسائل هنا', 'No messages here')}</Empty>}
         {groups.flatMap((g) => [
           <div key={`group-${g.title}`} className={`group ${g.pinned ? 'pinned' : g.tone ?? ''}`}>{g.pinned ? <Pin size={14} /> : g.tone && <i />}{g.title}{(g.pinned || g.tone) && <span>({g.items.length})</span>}</div>,
-          ...g.items.map((m) => <Row key={`message-${m.id}`} m={m} who={outgoing ? m.to[0] ?? m.from : m.from} open={m.id === openId} checked={checked.has(m.id)} triage={triage.get(m.id)} record={recordFor(accountId, m)} onOpen={() => void open(m)}
+          ...g.items.map((m) => <Row key={`message-${m.id}`} m={m} who={outgoing ? m.to[0] ?? m.from : m.from} hues={hues.get(m.id) ?? []} open={m.id === openId} checked={checked.has(m.id)} triage={triage.get(m.id)} record={recordFor(accountId, m)} onOpen={() => void open(m)}
             pinning={pinning.has(m.id)} onPin={() => void togglePin(m)} onCheck={() => setChecked((c) => { const n = new Set(c); if (!n.delete(m.id)) n.add(m.id); return n; })} onFlag={() => void flag([m.id], { flagged: !m.flagged })} onSeen={() => void flag([m.id], { seen: !m.seen })} onDelete={() => remove([m.id])} />),
         ])}
         {loading && !shown.length && <Skeleton />}
@@ -413,14 +423,14 @@ function byDate(items: MessageSummary[]): Group[] {
   return [...out].map(([title, list]) => ({ title, items: list }));
 }
 
-interface RowProps { m: MessageSummary; who: MessageSummary['from']; open: boolean; checked: boolean; triage?: TriageResult; record?: MailRecord; pinning: boolean; onPin: () => void; onOpen: () => void; onCheck: () => void; onFlag: () => void; onSeen: () => void; onDelete: () => void }
-function Row({ m, who, open, checked, triage, record, pinning, onPin, onOpen, onCheck, onFlag, onSeen, onDelete }: RowProps) {
+interface RowProps { m: MessageSummary; /** Matching colour rules; the first one colours the row */ hues: ColorRule[]; who: MessageSummary['from']; open: boolean; checked: boolean; triage?: TriageResult; record?: MailRecord; pinning: boolean; onPin: () => void; onOpen: () => void; onCheck: () => void; onFlag: () => void; onSeen: () => void; onDelete: () => void }
+function Row({ m, hues, who, open, checked, triage, record, pinning, onPin, onOpen, onCheck, onFlag, onSeen, onDelete }: RowProps) {
   const pinned = !!record?.pinnedAt;
   return (
-    <div className={`msg ${open ? 'on' : ''} ${m.seen ? '' : 'unread'} ${checked ? 'checked' : ''}`}>
+    <div className={`msg ${open ? 'on' : ''} ${m.seen ? '' : 'unread'} ${checked ? 'checked' : ''} ${hues.length ? 'tinted' : ''}`} style={hues.length ? { '--hue': hues[0]!.color } as React.CSSProperties : undefined}>
       <label className="pick"><Avatar a={who} /><input type="checkbox" checked={checked} onChange={onCheck} aria-label={t('تحديد', 'Select')} /></label>
       <button className="msg-main" onClick={onOpen}>
-        <span className="row"><span className="grow ellipsis who-name" dir="auto">{label(who) || t('(غير معروف)', '(unknown)')}</span>{m.flagged && <Flag size={14} className="flag-on" />}{m.answered && <Reply size={14} className="muted" />}{m.hasAttachments && <Paperclip size={14} className="muted" />}<time>{shortDate(m.date)}</time></span>
+        <span className="row"><span className="grow ellipsis who-name" dir="auto">{label(who) || t('(غير معروف)', '(unknown)')}</span>{!!hues.length && <span className="hues" role="img" aria-label={hues.map((c) => c.value || colorNames()[c.kind][0]).join('، ')}>{hues.slice(0, 5).map((c) => <i className="hue" key={c.id} data-tooltip={c.value || colorNames()[c.kind][0]} style={{ background: c.color }} />)}</span>}{m.flagged && <Flag size={14} className="flag-on" />}{m.answered && <Reply size={14} className="muted" />}{m.hasAttachments && <Paperclip size={14} className="muted" />}<time>{shortDate(m.date)}</time></span>
         <span className="ellipsis subject" dir="auto">{m.subject || t('(بدون موضوع)', '(no subject)')}</span>
         {triage ? <span className="ellipsis"><span className={`tag ${triage.priority}`}>{priorityNames()[triage.priority]}</span> <bdi className="muted">{triage.reason}</bdi></span> : <span className="ellipsis preview" dir="auto">{m.preview}</span>}
         {record && <RecordMarks r={record} hidePriority={!!triage} />}

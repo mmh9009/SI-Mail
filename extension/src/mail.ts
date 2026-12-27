@@ -1,5 +1,6 @@
 /** Pure helpers for message content: sanitising, quoting, addresses, building outgoing mail. */
 import DOMPurify from 'dompurify';
+import { esc, isArabic, textToHtml } from '../../shared/text.ts';
 import type { AccountConfig, Address, MessageFull, OutgoingMessage } from '../../shared/types.ts';
 import { longDate, t } from './i18n.ts';
 
@@ -59,8 +60,7 @@ export function frameDoc(html: string, allowRemote: boolean): string {
   return `<!doctype html><html><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${img}; style-src 'unsafe-inline'; font-src data:"><meta name="referrer" content="no-referrer"><style>html,body{height:auto!important;min-height:0!important}html{background:#fff;color:#1b1f23}body{margin:0;padding:2px;font:15px/1.65 'IBM Plex Sans Arabic',system-ui,sans-serif;overflow-wrap:anywhere}img{max-width:100%;height:auto}pre{white-space:pre-wrap}blockquote{margin-inline:0;padding-inline-start:12px;border-inline-start:2px solid #d0d7de;color:#57606a}</style></head><body dir="auto">${html}</body></html>`;
 }
 
-export const esc = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
-const isArabic = (s: string) => /[\u0600-\u06FF]/.test(s);
+export { esc, textToHtml };
 const letters = (s: string, r: RegExp) => s.match(r)?.length ?? 0;
 /** An Arabic sentence that starts with, or contains, some English is still written right to left. */
 const direction = (s: string) => (isArabic(s) && letters(s, /[\u0600-\u06FF]/g) * 2 >= letters(s, /[A-Za-z]/g) ? 'rtl' : 'ltr');
@@ -77,10 +77,6 @@ export const MAIL_FONTS = {
 };
 /** Outlook for Windows would turn unknown typefaces into Times New Roman, so it gets the system font by name. */
 const mailHead = (font: keyof typeof MAIL_FONTS) => (font === 'classic' ? '' : `<!--[if !mso]><!--><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;700&amp;display=swap"><!--<![endif]--><!--[if mso]><style>.si-mail{font-family:${FALLBACK} !important}</style><![endif]-->`);
-
-/** Plain text → paragraphs, each with its own direction so mixed Arabic/English stays readable for the recipient. */
-export const textToHtml = (text: string): string =>
-  text.split('\n').map((l) => `<div dir="${isArabic(l) ? 'rtl' : 'ltr'}">${esc(l) || '<br>'}</div>`).join('');
 
 export function linkify(text: string): string {
   return esc(text).replace(/https?:\/\/[^\s<>"]+/g, (u) => `<a href="${u}">${u}</a>`);

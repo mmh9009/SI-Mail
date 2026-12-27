@@ -25,7 +25,7 @@ const DEFAULTS: Config = {
       deepseek: { fastModel: 'deepseek-flash', smartModel: 'deepseek-v4-pro' },
     },
   },
-  decide: { active: 'off', auto: true, models: { jev: 'jev-latest', openai: 'gpt-6-luna' }, labels: [] },
+  decide: { active: 'off', auto: true, models: { jev: 'jev-latest', openai: 'gpt-6-luna' }, labels: [], automation: { forwardSpam: false, forwardTo: '', reply: false, rules: [] } },
 };
 
 /** Non-secret settings in a JSON file. Secrets live in the vault only. */
@@ -44,6 +44,7 @@ export class Store {
     const c: Config = { ...structuredClone(DEFAULTS), ...(text ? JSON.parse(text) as Partial<Config> : {}) };
     // A file saved before a provider was added has no entry for it.
     c.ai.providers = { ...structuredClone(DEFAULTS.ai.providers), ...c.ai.providers };
+    c.decide.automation ??= structuredClone(DEFAULTS.decide.automation);
     // Model names saved while Jev went through OpenRouter ('typesafe/…') mean nothing to TypeSafe.
     if (c.decide.models.jev.includes('/')) c.decide.models.jev = DEFAULTS.decide.models.jev;
     return c;

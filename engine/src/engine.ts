@@ -2,12 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { platform } from 'node:os';
 import { join } from 'node:path';
 import type {
-  AccountConfig, AiProviderId, AiSettingsView, DecideProviderId, DecideView, EngineEvents, Folder, MailRecord, MessageFull, MessageSummary, OAuthId, Rpc, RpcMethod, RpcParams, RpcResult, ServerEndpoint, SmartQuery, TriageResult,
+  AccountConfig, AiProviderId, AiSettingsView, AutoAction, Automation, DecideProviderId, DecideView, Decision, EngineEvents, Folder, MailRecord, MessageFull, MessageSummary, OAuthId, Rpc, RpcMethod, RpcParams, RpcResult, ServerEndpoint, SmartQuery, TriageResult,
 } from '../../shared/types.ts';
+import { myAddresses } from '../../shared/colors.ts';
 import { normalize, recordKey } from '../../shared/search.ts';
 import { decide, decidePriority, decisionModels, type DecideConnection } from './ai/decide.ts';
-import { buildPrompt, classifyPrompt, parseDecision, parseSmartQuery, parseTriage, queryPrompt, triagePrompt, type Prompt } from './ai/prompts.ts';
+import { autoReplyPrompt, buildPrompt, classifyPrompt, parseDecision, parseSmartQuery, parseTriage, queryPrompt, triagePrompt, type Prompt } from './ai/prompts.ts';
 import { listModels, runAi, type AiConnection } from './ai/providers.ts';
+import { activeAutomation, activeRules, forwardBlocked, forwardMail, isEmail, replyBlocked, replyMail, replyTarget, ruleFor, unfinished, wantsAction } from './auto.ts';
 import { appConfig, VERSION, type AppConfig } from './config.ts';
 import { MailError } from './errors.ts';
 import { beginSignIn, TokenSource, type SignInFlow } from './oauth.ts';
@@ -22,8 +24,10 @@ import { extensionVersion, Updater } from './update.ts';
 const FIRST_UPDATE_CHECK_MS = 5_000;
 const UPDATE_CHECK_MS = 3_600_000;
 const FILES_CHECK_MS = 15_000;
-/** Messages examined per classify call and per automatic pass */
+/** Messages examined per classify call */
 const CLASSIFY_PAGE = 10;
+/** Pages an automatic pass goes back, at most */
+const SORT_PAGES = 5;
 const AI_IDS: AiProviderId[] = ['anthropic', 'openai', 'gemini', 'deepseek'];
 const pwKey = (id: string) => `account:${id}`;
 const aiKey = (id: AiProviderId) => `ai:${id}`;
@@ -48,6 +52,7 @@ export class Engine {
   private records: Records;
   private folders = new Map<string, Folder[]>();
   private sorting = new Set<string>();
+  private again = new Set<string>();
 
   private flows = new Map<string, SignInFlow & { provider: OAuthId }>();
   private config: AppConfig;
@@ -89,7 +94,7 @@ export class Engine {
   async start(): Promise<void> {
     if (this.config.updateUrl) this.watchUpdates(FIRST_UPDATE_CHECK_MS);
     if (this.base) this.watchFiles();
-    for (const a of (await this.store.get()).accounts) void this.provider(a.id).catch(() => {});
+    for (const a of (await this.store.get()).accounts) void this.provider(a.id).then(() => this.sortNew(a.id), () => {});
   }
 
   async stop(): Promise<void> {
@@ -113,7 +118,7 @@ export class Engine {
         const account = (await this.store.get()).accounts.find((a) => a.id === accountId);
         if (!account) throw new MailError('not_found', 'Account not found');
         const provider = createProvider(account, await this.secret(account));
-        provider.watch((n) => { this.emit('mail.new', { accountId, ...n }); void this.autoClassify(accountId); });
+        provider.watch((n) => { this.emit('mail.new', { accountId, ...n }); void this.sortNew(accountId); });
         return provider;
       })();
       this.providers.set(accountId, p);
@@ -141,7 +146,7 @@ export class Engine {
     const saved = (await this.store.get()).accounts.find((a) => a.id === edited.id);
     if (!edited.oauth && !saved?.oauth) return undefined;
     if (!saved?.oauth) throw new MailError('invalid', 'Use the sign-in button for this account');
-    return { ...saved, name: edited.name.trim(), signature: edited.signature };
+    return { ...saved, name: edited.name.trim(), signature: edited.signature, aliases: cleanAliases(edited.aliases) };
   }
 
   private async password(account: AccountConfig, given?: string): Promise<string> {
@@ -190,40 +195,114 @@ export class Engine {
   /** The decision model when one is set up, otherwise the writing model. */
   private async verdict(email: string) {
     const { decide: d } = await this.store.get();
-    if (d.active !== 'off') return decide(await this.decideCall(), email, d.labels);
+    if (d.active !== 'off') return decide(await this.decideCall(), email, d.labels, activeRules(d));
     const res = parseDecision(await this.answer(classifyPrompt(email, d.labels)), d.labels);
     if (!res) throw new MailError('ai', 'The model returned an unreadable answer; try again');
     return res;
   }
 
+  /** The verdict on one message, asked for only when there is none yet, or none about these labels. */
+  private async judge(accountId: string, m: MessageSummary, labels: string[] = []): Promise<{ full: MessageFull; found: MessageSummary; record: MailRecord; decision: Decision; asked: boolean }> {
+    const full = await (await this.provider(accountId)).getMessage(m.folderId, m.id);
+    const found = { ...m, messageId: m.messageId ?? full.messageId };
+    const old = (await this.records.read()).items[recordKey(accountId, found)];
+    if (old?.decision && labels.every((l) => old.decision!.asked?.includes(l))) return { full, found, record: old, decision: old.decision, asked: false };
+    const decision = await this.verdict(emailText(full));
+    return { full, found, record: await this.records.update(accountId, found, { decision }), decision, asked: true };
+  }
+
   private async classify(accountId: string, list: MessageSummary[]): Promise<number> {
-    const p = await this.provider(accountId);
-    const known = (await this.records.read()).items;
+    const labels = (await this.store.get()).decide.labels.map((l) => l.name);
     let n = 0;
     // One at a time: it stays inside rate limits and stops at the first refusal.
-    for (const m of list) {
-      const full = await p.getMessage(m.folderId, m.id);
-      const found = { ...m, messageId: m.messageId ?? full.messageId };
-      if (known[recordKey(accountId, found)]?.decision) continue;
-      await this.records.update(accountId, found, { decision: await this.verdict(emailText(full)) });
-      n++;
-    }
+    for (const m of list) if ((await this.judge(accountId, m, labels)).asked) n++;
     return n;
   }
 
-  /** New inbox mail, only after the owner switched it on and only mail that arrived since. */
-  private async autoClassify(accountId: string): Promise<void> {
-    if (this.sorting.has(accountId)) return;
+  /** New inbox mail, only after the owner switched classification or automation on. */
+  private async sortNew(accountId: string): Promise<void> {
+    // Mail that arrives during a pass gets one more pass afterwards.
+    if (this.sorting.has(accountId)) { this.again.add(accountId); return; }
     this.sorting.add(accountId);
     try {
-      const { auto, autoSince, items } = await this.records.read();
-      if (!auto) return;
-      const inbox = (await this.listFolders(accountId)).find((f) => f.role === 'inbox');
-      if (!inbox) return;
-      const page = await (await this.provider(accountId)).listMessages({ folderId: inbox.id, limit: CLASSIFY_PAGE });
-      const todo = page.items.filter((m) => (!autoSince || m.date >= autoSince) && !items[recordKey(accountId, m)]?.decision);
-      if (todo.length && await this.classify(accountId, todo)) this.emit('records.changed', { accountId });
-    } catch { /* offline or no key: the next message or app start tries again */ } finally { this.sorting.delete(accountId); }
+      do { this.again.delete(accountId); await this.sortInbox(accountId); } while (this.again.has(accountId));
+    } catch { /* offline or no key: the next message or app start tries again */ } finally { this.sorting.delete(accountId); this.again.delete(accountId); }
+  }
+
+  private async sortInbox(accountId: string): Promise<void> {
+    const automation = activeAutomation((await this.store.get()).decide);
+    if (!automation && !(await this.records.read()).auto) return;
+    const inbox = (await this.listFolders(accountId)).find((f) => f.role === 'inbox');
+    if (!inbox) return;
+    const p = await this.provider(accountId);
+    let cursor: string | undefined, changed = false;
+    try {
+      for (let i = 0; i < SORT_PAGES; i++) {
+        const page = await p.listMessages({ folderId: inbox.id, limit: CLASSIFY_PAGE, cursor });
+        const { auto, autoSince, items } = await this.records.read();
+        /** Not yet judged, or judged (by opening it, say) but not acted on */
+        const open = (r?: MailRecord) => !r?.auto && (!r?.decision || wantsAction(automation!, r.decision));
+        const todo = page.items.filter((m) => {
+          const r = items[recordKey(accountId, m)];
+          return (auto && (!autoSince || m.date >= autoSince) && !r?.decision) || (automation && m.date >= automation.since && open(r));
+        });
+        for (const m of todo) {
+          try {
+            const { full, found, record, decision, asked } = await this.judge(accountId, m);
+            changed ||= asked;
+            if (!automation || m.date < automation.since || record.auto || !wantsAction(automation, decision)) continue;
+            const done = await this.act(accountId, full, decision, automation);
+            if (done) { await this.records.update(accountId, found, { auto: done }); changed = true; }
+          } catch (e) {
+            // One message the model refuses must not hold up the others.
+            if (!['ai', 'not_found'].includes((e as MailError).code)) throw e;
+          }
+        }
+        // Older pages matter only when everything on this one was new, as after a few days away.
+        if (todo.length < page.items.length || !page.nextCursor) break;
+        cursor = page.nextCursor;
+      }
+    } finally { if (changed) this.emit('records.changed', { accountId }); }
+  }
+
+  /** Forwards spam or answers by rule. Returns what happened, or nothing when another engine already took the message. */
+  private async act(accountId: string, m: MessageFull, d: Decision, a: Automation): Promise<AutoAction | undefined> {
+    const { accounts } = await this.store.get();
+    const account = accounts.find((x) => x.id === accountId);
+    if (!account) return undefined;
+    const own = accounts.flatMap(myAddresses), at = new Date().toISOString();
+    const p = await this.provider(accountId);
+
+    if (d.spam) {
+      const base = { at, to: a.forwardTo };
+      const why = forwardBlocked(m, a.forwardTo, own);
+      if (why) return { ...base, did: 'skipped', why };
+      if (!await this.records.claim(account.email, m)) return undefined;
+      try { await p.send({ ...forwardMail(m, d, a.forwardTo, bodyText(m)), auto: 'forward' }); } catch (e) { return { ...base, did: 'failed', error: brief(e) }; }
+      return { ...base, did: 'forwarded' };
+    }
+
+    const rule = ruleFor(a, d)!;
+    const base = { at, to: replyTarget(m).address, rule: rule.id, when: rule.when };
+    const why = replyBlocked(m, rule, myAddresses(account), own, Object.values((await this.records.read()).items).filter((r) => r.accountId === accountId));
+    if (why) return { ...base, did: 'skipped', why };
+    let text = rule.reply;
+    if (rule.rewrite) {
+      try { text = await this.answer(autoReplyPrompt(emailText(m), rule.reply, account.name)); } catch (e) {
+        // Nothing was sent, so a lost connection is worth another try later; anything else is for the owner to see.
+        if (['network', 'cancelled'].includes((e as MailError).code)) throw e;
+        return { ...base, did: 'failed', error: brief(e) };
+      }
+    }
+    // Claimed as late as possible, but before sending: a crash may lose a reply, never repeat one.
+    if (!await this.records.claim(account.email, m)) return undefined;
+    const mail = replyMail(account, m, text);
+    try {
+      if (!rule.send || unfinished(text, rule.reply)) { await p.saveDraft(mail); return { ...base, did: 'drafted' }; }
+      await p.send({ ...mail, auto: 'reply' });
+    } catch (e) { return { ...base, did: 'failed', error: brief(e) }; }
+    await p.setFlags(m.folderId, [m.id], { answered: true }).catch(() => {});
+    return { ...base, did: 'replied' };
   }
 
   private async aiView(): Promise<AiSettingsView> {
@@ -311,7 +390,7 @@ export class Engine {
         const old = (await this.store.get()).accounts.find((a) => a.oauth === flow.provider && a.email.toLowerCase() === r.email.toLowerCase());
         const account: AccountConfig = {
           id: old?.id ?? randomUUID(), type: 'imap', oauth: flow.provider, email: r.email, username: r.username, imap: r.imap, smtp: r.smtp,
-          name: name.trim() || old?.name || r.email.split('@')[0]!, signature: signature || old?.signature,
+          name: name.trim() || old?.name || r.email.split('@')[0]!, signature: signature || old?.signature, aliases: old?.aliases,
         };
         let refreshToken = r.refreshToken;
         const p = new ImapProvider(account, new TokenSource(flow.provider, this.config.oauth[flow.provider], async () => refreshToken, async (t) => { refreshToken = t; }, r.reply).get);
@@ -328,13 +407,19 @@ export class Engine {
 
     'decide.settings': () => this.decideView(),
     'decide.save': async ({ settings: s, keys }) => {
+      const automation = checkAutomation(s.automation, (await this.store.get()).accounts);
       for (const id of DECIDE_IDS) {
         const key = keys[id];
         if (key === '') await this.vault.delete(decideKey(id));
         else if (key) await this.vault.set(decideKey(id), key.trim());
       }
-      const labels = s.labels.map((l) => ({ name: l.name.trim().slice(0, 40), when: l.when.trim().slice(0, 300) })).filter((l) => l.name).slice(0, 20);
-      await this.store.update((c) => { c.decide = { active: s.active, auto: s.auto, models: { jev: s.models.jev.trim(), openai: s.models.openai.trim() }, labels }; });
+      const labels = s.labels.map((l) => ({ name: l.name.trim().slice(0, 40), when: l.when.trim().slice(0, 300), ...(/^#[0-9a-f]{6}$/i.test(l.color ?? '') ? { color: l.color } : {}) })).filter((l) => l.name).slice(0, 20);
+      await this.store.update((c) => {
+        const what = (active: string, { since: _, ...a }: Automation) => JSON.stringify([active === 'off', a.forwardSpam, a.forwardTo, a.reply, a.rules.map((r) => [r.id, r.on, r.when, r.reply, r.rewrite, r.send])]);
+        // New rules are for new mail: nobody expects an answer to last week's messages the moment they press Save.
+        const since = what(c.decide.active, c.decide.automation) === what(s.active, automation) ? c.decide.automation.since : new Date().toISOString();
+        c.decide = { active: s.active, auto: s.auto, models: { jev: s.models.jev.trim(), openai: s.models.openai.trim() }, labels, automation: { ...automation, since } };
+      });
       return this.decideView();
     },
     'decide.models': async ({ provider }) => decisionModels(provider, await this.decideSecret(provider), this.config.decideUrl),
@@ -343,7 +428,7 @@ export class Engine {
     'records.list': async ({ accountId }) => {
       const { auto, items } = await this.records.read();
       // Catches up with mail that arrived while nothing was connected.
-      if (auto) void this.autoClassify(accountId);
+      void this.sortNew(accountId);
       return { auto, records: Object.values(items).filter((r) => r.accountId === accountId) };
     },
     'records.update': async ({ accountId, message, patch }) => {
@@ -503,10 +588,13 @@ function serverSearches(q: SmartQuery): string[] {
   return [...new Set(out.filter(Boolean))];
 }
 
+const brief = (e: unknown) => ((e as Error)?.message ?? String(e)).slice(0, 200);
+
+const bodyText = (m: MessageFull): string => (m.text?.trim() || (m.html ?? '').replace(/<(style|script)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ')).slice(0, 20_000);
+
 function emailText(m: MessageFull): string {
   const who = (a: { name: string; address: string }) => (a.name ? `${a.name} <${a.address}>` : a.address);
-  const body = m.text?.trim() || (m.html ?? '').replace(/<(style|script)[\s\S]*?<\/\1>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ');
-  return `From: ${who(m.from)}\nTo: ${m.to.map(who).join(', ')}\nDate: ${m.date}\nSubject: ${m.subject}\n\n${body.slice(0, 20_000)}`;
+  return `From: ${who(m.from)}\nTo: ${m.to.map(who).join(', ')}\nDate: ${m.date}\nSubject: ${m.subject}\n\n${bodyText(m)}`;
 }
 
 const servers = (a: AccountConfig) => JSON.stringify([a.type, a.username, a.imap, a.smtp, a.ews, !!a.allowInvalidCert].map((v) => (v && typeof v === 'object' ? Object.entries(v).filter(([, x]) => x !== undefined).sort() : v ?? null)));
@@ -518,10 +606,23 @@ function checkEndpoint(e: ServerEndpoint | undefined, label: string): ServerEndp
   return { host, port: e!.port, security: e!.security };
 }
 
+const cleanAliases = (list?: string[]) => { const l = [...new Set((list ?? []).map((x) => x.trim().toLowerCase()).filter(isEmail))]; return l.length ? l : undefined; };
+
+function checkAutomation(a: Automation, accounts: AccountConfig[]): Automation {
+  const forwardTo = a.forwardTo.trim();
+  if (a.forwardSpam && !isEmail(forwardTo)) throw new MailError('invalid', 'Enter the address that spam is forwarded to');
+  // It would come back as spam and be forwarded again.
+  if (a.forwardSpam && accounts.flatMap(myAddresses).includes(forwardTo.toLowerCase())) throw new MailError('invalid', 'Spam cannot be forwarded to one of your own accounts here');
+  const rules = a.rules.map((r) => ({ id: r.id || randomUUID(), on: r.on, when: r.when.trim().slice(0, 500), reply: r.reply.trim().slice(0, 3000), rewrite: r.rewrite, send: r.send }))
+    .filter((r) => r.when || r.reply).slice(0, 20);
+  if (a.reply && rules.some((r) => r.on && !(r.when && r.reply))) throw new MailError('invalid', 'Every reply rule needs a situation and a reply');
+  return { forwardSpam: a.forwardSpam, forwardTo, reply: a.reply, rules };
+}
+
 function checkAccount(a: AccountConfig): AccountConfig {
   const email = a.email.trim();
   if (!/^[^\s@<>]+@[^\s@<>]+$/.test(email)) throw new MailError('invalid', 'Invalid email address');
-  const base = { ...a, email, username: a.username.trim() || email, name: a.name.trim() };
+  const base = { ...a, email, username: a.username.trim() || email, name: a.name.trim(), aliases: cleanAliases(a.aliases) };
   if (a.type === 'ews') {
     if (!a.ews?.url.trim()) throw new MailError('invalid', 'Exchange: enter the server address');
     return { ...base, ews: { ...a.ews, url: a.ews.url.trim(), domain: a.ews.domain?.trim() || undefined }, imap: undefined, smtp: undefined };
