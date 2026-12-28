@@ -161,8 +161,42 @@ test('open a hostile HTML message safely, summarise it', async () => {
   await button('لخّص').click();
   await page.locator('.ai-out').getByText('الإجراء المطلوب').waitFor();
   await shot('4-reader');
-  const [file] = await Promise.all([page.waitForEvent('download'), page.locator('.files button', { hasText: 'prices.pdf' }).click()]);
-  assert.equal(file.suggestedFilename(), 'prices.pdf');
+});
+
+test('preview PDFs, images and text without creating downloads', async () => {
+  const attachments = page.locator('.reader .paper .files');
+  const openFile = (name: string) => attachments.getByRole('button', { name: new RegExp(name.replace('.', '\\.')) }).click();
+  const preview = page.getByRole('dialog');
+  const downloads: string[] = [];
+  const downloaded = (file: { suggestedFilename(): string }) => downloads.push(file.suggestedFilename());
+  page.on('download', downloaded);
+  try {
+    await openFile('prices.pdf');
+    const first = preview.getByRole('img', { name: 'الصفحة 1 من 2' });
+    await first.waitFor({ timeout: 30_000 });
+    const pixel = () => preview.locator('canvas').evaluate((canvas: HTMLCanvasElement) =>
+      Array.from(canvas.getContext('2d')!.getImageData(canvas.width / 2, canvas.height / 2, 1, 1).data));
+    assert.deepEqual(await pixel(), [255, 0, 0, 255]);
+    await preview.getByRole('button', { name: 'التالي' }).click();
+    await preview.getByRole('img', { name: 'الصفحة 2 من 2' }).waitFor();
+    assert.deepEqual(await pixel(), [0, 0, 255, 255]);
+    await shot('4b-pdf-preview');
+    await page.keyboard.press('Escape');
+    await preview.waitFor({ state: 'hidden' });
+    await openFile('photo.png');
+    const image = preview.getByRole('img', { name: 'photo.png' });
+    await image.waitFor();
+    assert.equal(await image.evaluate(async (el: HTMLImageElement) => { await el.decode(); return el.naturalWidth; }), 1);
+    await preview.getByRole('button', { name: 'إغلاق المعاينة' }).click();
+    await openFile('details.html');
+    await preview.locator('pre').getByText('<strong>معاينة كنص</strong>').waitFor();
+    assert.equal(await preview.locator('pre strong').count(), 0);
+    assert.deepEqual(downloads, []);
+    const [file] = await Promise.all([page.waitForEvent('download'), preview.getByRole('button', { name: 'تنزيل', exact: true }).click()]);
+    assert.equal(file.suggestedFilename(), 'details.html');
+    await page.keyboard.press('Escape');
+    await preview.waitFor({ state: 'hidden' });
+  } finally { page.off('download', downloaded); }
 });
 
 test('trackers get nothing until the user asks for images, in the reader and in the composer', async () => {

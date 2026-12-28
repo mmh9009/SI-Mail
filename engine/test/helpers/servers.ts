@@ -17,13 +17,33 @@ const hash = (s: string) => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) |
 
 const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
+function samplePdf(): string {
+  const page = (contents: number) => `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 120 160] /Contents ${contents} 0 R >>`;
+  const stream = (color: string) => {
+    const draw = `${color} rg 25 50 70 60 re f\n`;
+    return `<< /Length ${draw.length} >>\nstream\n${draw}endstream`;
+  };
+  const objects = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>', page(4), stream('1 0 0'), page(6), stream('0 0 1')];
+  let pdf = '%PDF-1.4\n';
+  const offsets = objects.map((object, i) => {
+    const offset = pdf.length;
+    pdf += `${i + 1} 0 obj\n${object}\nendobj\n`;
+    return `${String(offset).padStart(10, '0')} 00000 n \n`;
+  });
+  return pdf + `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.join('')}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${pdf.length}\n%%EOF\n`;
+}
+export const SAMPLE_PDF = samplePdf();
+
 export const RICH = mime(
   { from: '"Sarah Al-Qahtani" <sarah@partner.test>', subject: 'Updated price list & home visits', date: 'Sun, 20 Dec 2026 09:30:00 +0300', id: '<rich-1@partner.test>' },
   ['--mix', 'Content-Type: multipart/related; boundary=rel', '', '--rel', 'Content-Type: text/html; charset=utf-8', '',
     '<p>Dear Mona,</p><table dir="rtl" width="600" align="center" onclick="x()"><tr><td colspan="2">cell</td></tr></table><a href="javascript:alert(1)">bad</a><p>Can your team start the <b>home visits</b> for the 12 patients next Sunday?</p><img src="cid:logo@x"><img src="https://tracker.test/pixel.gif"><script>window.top.pwned=1</script><p><a href="https://partner.test/prices">Prices</a></p>',
     '--rel', 'Content-Type: image/png', 'Content-ID: <logo@x>', 'Content-Disposition: inline; filename=logo.png', 'Content-Transfer-Encoding: base64', '', PNG, '--rel--',
     '--mix', 'Content-Type: application/pdf; name=prices.pdf', 'Content-Disposition: attachment; filename=prices.pdf', 'Content-Transfer-Encoding: base64', '',
-    Buffer.from('%PDF-1.4 fake').toString('base64'), '--mix--', ''].join('\r\n'), 'multipart/mixed; boundary=mix');
+    Buffer.from(SAMPLE_PDF).toString('base64').replace(/.{76}/g, '$&\r\n'),
+    '--mix', 'Content-Type: image/png', 'Content-Disposition: attachment; filename=photo.png', 'Content-Transfer-Encoding: base64', '', PNG,
+    '--mix', 'Content-Type: text/html; charset=utf-8', 'Content-Disposition: attachment; filename=details.html', 'Content-Transfer-Encoding: base64', '',
+    Buffer.from('<strong>معاينة كنص</strong>').toString('base64'), '--mix--', ''].join('\r\n'), 'multipart/mixed; boundary=mix');
 
 export const ARABIC = mime(
   { from: '=?utf-8?B?2K7Yp9mE2K8g2KfZhNi52KrZitio2Yo=?= <khaled@insurer.test>', subject: 'تقرير المطالبات المرفوضة لشهر نوفمبر', date: 'Mon, 21 Dec 2026 11:00:00 +0300' },

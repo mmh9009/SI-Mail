@@ -86,7 +86,7 @@ export function Reader(p: Props) {
           <time>{longDate(m.date)}</time>
         </div>
         <Body accountId={p.accountId} message={m} onMailto={p.onMailto} onError={p.onError} frameRef={frame} />
-        {!!files.length && <Files accountId={p.accountId} message={m} files={files} onError={p.onError} />}
+        {!!files.length && <Files accountId={p.accountId} message={m} files={files} />}
         </div>
         {thread.items.filter((s) => s.date > m.date).map(turn)}
         <QuickReply key={`qr-${m.id}`} onGo={(ai) => p.onCompose('reply', m, ai)} />

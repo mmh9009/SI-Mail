@@ -3,9 +3,10 @@ import { Image } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { AttachmentInfo, MessageFull } from '../../../shared/types.ts';
 import { fileSize, prefs, t } from '../i18n.ts';
-import { bodyHtml, download, frameDoc, hasCid, hasRemoteContent, parseAddress, replaceCids } from '../mail.ts';
+import { bodyHtml, frameDoc, hasCid, hasRemoteContent, parseAddress, replaceCids } from '../mail.ts';
 import { errorText, rpc } from '../rpc.ts';
 import { Btn } from './ui.tsx';
+import { AttachmentPreview } from './AttachmentPreview.tsx';
 
 interface BodyProps { accountId: string; message: MessageFull; onMailto: (address: string) => void; onError: (s: string) => void; frameRef?: React.RefObject<HTMLIFrameElement | null> }
 
@@ -49,16 +50,15 @@ export function Body({ accountId, message: m, onMailto, onError, frameRef }: Bod
   </>;
 }
 
-export function Files({ accountId, message: m, files, onError }: { accountId: string; message: MessageFull; files: AttachmentInfo[]; onError: (s: string) => void }) {
-  const [busy, setBusy] = useState('');
-  const get = async (a: AttachmentInfo) => {
-    setBusy(a.id);
-    try { download(await rpc('mail.attachment', { accountId, folderId: m.folderId, id: m.id, attachmentId: a.id })); } catch (e) { onError(errorText(e)); }
-    setBusy('');
-  };
-  return <div className="files">{files.map((a) => (
-    <Btn key={a.id} busy={busy === a.id} onClick={() => void get(a)} title={t('تنزيل', 'Download')}>{busy !== a.id && <Ext name={a.filename} />}<span><bdi>{a.filename}</bdi><small dir="ltr">{fileSize(a.size)}</small></span></Btn>
-  ))}</div>;
+export function Files({ accountId, message: m, files }: { accountId: string; message: MessageFull; files: AttachmentInfo[] }) {
+  const [selected, setSelected] = useState<AttachmentInfo>();
+  return <div className="files">
+    {files.map((a) => <Btn key={a.id} aria-haspopup="dialog" onClick={() => setSelected(a)} title={t('معاينة المرفق', 'Preview attachment')}>
+      <Ext name={a.filename} /><span><bdi>{a.filename}</bdi><small dir="ltr">{fileSize(a.size)}</small></span>
+    </Btn>)}
+    {selected && <AttachmentPreview accountId={accountId} folderId={m.folderId} messageId={m.id}
+      file={selected} onClose={() => setSelected(undefined)} />}
+  </div>;
 }
 
 const KINDS: [RegExp, string][] = [[/^pdf$/, 'pdf'], [/^(xlsx?|csv|ods)$/, 'sheet'], [/^(docx?|pptx?|txt|rtf)$/, 'doc'], [/^(zip|rar|7z)$/, 'zip']];

@@ -8,7 +8,7 @@ SI-Mail is a desktop email client with a Chromium extension, a local Node.js mai
 
 ## Features
 
-- **Mail** — Manage multiple accounts, search and filter folders, handle attachments, save drafts, and get notifications for new mail.
+- **Mail** — Manage multiple accounts, search and filter folders, preview attachments in the reader, save drafts, and get notifications for new mail.
 - **Writing and reading** — Use your own API key for Anthropic Claude, OpenAI, Google Gemini, or DeepSeek to summarize, translate, extract tasks, prioritize the inbox, and draft replies. You review and send messages from the composer, except for the automatic replies you set up yourself.
 - **Optional classification** — Use TypeSafe Jev or OpenAI Decisions to label messages, explain whether they are spam, surface potential phishing and deadlines, and suggest next steps. Add your own categories, such as one-time codes or meetings, and new mail is sorted into them.
 - **Automatic actions** — Forward spam to an address you choose, and answer new mail by rules you write ("if the message asks for a new service, reply with…"). Replies go out only when you are in **To**. Both are off by default.
@@ -107,7 +107,7 @@ The engine tests use local mock services. The end-to-end suite exercises the bui
 
 Installed copies read the [update manifest](updates/update.json) from this repository. For a fork, set `updateUrl` to the fork's HTTPS manifest, run `npm run release:key` once, and rebuild and reinstall with `npm run setup`. Keep the private signing key outside Git and back it up securely. The key written to `updatePublicKey` is the public verification key.
 
-For each release, bump the version in `package.json` and `package-lock.json`, then run the release script.
+Bump the version in `package.json` and `package-lock.json` with every change. To publish the resulting version, run the release script.
 
 ```sh
 npm run release -- --notes-en "Release note" --notes-ar "ملاحظات الإصدار"

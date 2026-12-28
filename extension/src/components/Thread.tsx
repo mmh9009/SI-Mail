@@ -66,7 +66,7 @@ export function ThreadItem({ accountId, summary: s, mine, onCompose, onMailto, o
           <Btn icon={Forward} onClick={() => onCompose('forward', full)}>{t('إعادة توجيه', 'Forward')}</Btn>
         </div>
       </> : failed ? <p className="error">{failed}</p> : <Spinner />)}
-      {full && !!files.length && <Files accountId={accountId} message={full} files={files} onError={onError} />}
+      {full && !!files.length && <Files accountId={accountId} message={full} files={files} />}
     </div>
   );
 }

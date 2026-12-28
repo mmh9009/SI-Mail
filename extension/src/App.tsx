@@ -59,7 +59,7 @@ export function App({ onPrefs, resume }: { onPrefs: () => void; resume?: View })
   const update = useUpdate();
   useIdleReport(!!compose || !!settings || !!event);
   useEffect(() => {
-    const h = (e: KeyboardEvent) => { if (e.code === 'KeyK' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); setPalette((p) => !p); } };
+    const h = (e: KeyboardEvent) => { if (e.code === 'KeyK' && (e.metaKey || e.ctrlKey) && !document.querySelector('dialog[open]')) { e.preventDefault(); setPalette((p) => !p); } };
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
   }, []);
@@ -103,7 +103,7 @@ export function App({ onPrefs, resume }: { onPrefs: () => void; resume?: View })
       const n = /^Digit([1-9])$/.exec(e.code)?.[1];
       const el = e.target as HTMLElement;
       // Alt+digit types a symbol on a Mac, so it stays a letter key inside text fields.
-      if (!n || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || settings || el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
+      if (!n || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || settings || document.querySelector('dialog[open]') || el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
       const a = accounts?.[Number(n) - 1];
       if (a) { e.preventDefault(); go(a.id); }
     };

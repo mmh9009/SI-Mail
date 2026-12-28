@@ -30,14 +30,14 @@ const STILL_MS = 5 * 60_000;
 export function useIdleReport(busy: boolean): void {
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const typed = () => [...document.querySelectorAll('textarea')].some((x) => x.value.trim());
+    const readingOrWriting = () => document.querySelector('dialog[open]') || [...document.querySelectorAll('textarea')].some((x) => x.value.trim());
     const look = () => {
       clearTimeout(timer);
       setIdle(false);
       if (busy) return;
-      timer = document.hidden ? setTimeout(() => setIdle(!typed()), AWAY_MS)
+      timer = document.hidden ? setTimeout(() => setIdle(!readingOrWriting()), AWAY_MS)
         // On screen, an AI answer may still be being read.
-        : setTimeout(() => setIdle(!typed() && !document.querySelector('.ai-out')), STILL_MS);
+        : setTimeout(() => setIdle(!readingOrWriting() && !document.querySelector('.ai-out')), STILL_MS);
     };
     let moved = 0;
     const active = () => { if (Date.now() - moved > 1000) { moved = Date.now(); look(); } };

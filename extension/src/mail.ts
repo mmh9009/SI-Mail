@@ -161,9 +161,10 @@ export function finalizeHtml(editor: HTMLElement, quote: string, font: keyof typ
   };
 }
 
+export const attachmentBytes = (base64: string): Uint8Array<ArrayBuffer> => Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+
 export function download(a: { filename: string; mime: string; base64: string }): void {
-  const bytes = Uint8Array.from(atob(a.base64), (c) => c.charCodeAt(0));
-  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+  const url = URL.createObjectURL(new Blob([attachmentBytes(a.base64)], { type: 'application/octet-stream' }));
   const el = Object.assign(document.createElement('a'), { href: url, download: a.filename });
   el.click();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);

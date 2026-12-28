@@ -1,5 +1,5 @@
 import react from '@vitejs/plugin-react';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
 
@@ -13,10 +13,21 @@ const version = () => ({
   },
 });
 
+const pdfAssets = () => ({
+  name: 'si-pdf-assets',
+  closeBundle() {
+    const output = 'dist/extension/pdfjs';
+    mkdirSync(output, { recursive: true });
+    for (const file of ['cmaps', 'standard_fonts', 'iccs', 'wasm', 'LICENSE']) {
+      cpSync(`node_modules/pdfjs-dist/${file}`, `${output}/${file}`, { recursive: true });
+    }
+  },
+});
+
 export default defineConfig({
   root: fileURLToPath(new URL('.', import.meta.url)),
   base: './',
-  plugins: [react(), version()],
+  plugins: [react(), version(), pdfAssets()],
   build: {
     outDir: '../dist/extension', emptyOutDir: true, target: 'chrome120', modulePreload: { polyfill: false }, assetsInlineLimit: 0,
     rollupOptions: {

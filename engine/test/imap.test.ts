@@ -49,9 +49,9 @@ test('get: html, inline and regular attachments, without marking as read', async
   assert.match(m.html!, /cid:logo@x/);
   assert.equal(m.seen, false);
   assert.equal((await list('INBOX')).items[1]!.seen, false);
-  assert.deepEqual(m.attachments.map((a) => [a.filename, a.inline]), [['logo.png', true], ['prices.pdf', false]]);
+  assert.deepEqual(m.attachments.map((a) => [a.filename, a.inline]), [['logo.png', true], ['prices.pdf', false], ['photo.png', false], ['details.html', false]]);
   const a = await p.getAttachment('INBOX', id, m.attachments[1]!.id);
-  assert.equal(Buffer.from(a.base64, 'base64').toString(), '%PDF-1.4 fake');
+  assert.match(Buffer.from(a.base64, 'base64').toString(), /^%PDF-1\.4[\s\S]*%%EOF\n$/);
   await assert.rejects(p.getMessage('INBOX', '9999'), { code: 'not_found' });
 });
 
